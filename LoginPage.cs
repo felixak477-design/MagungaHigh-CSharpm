@@ -55,7 +55,6 @@ public class LoginPage : ContentPage
 
         createButton.Clicked += OnCreateAccountClicked;
 
-        // TEMPORARY BUTTON FOR DASHBOARD TESTING
         var testDashboardButton = new Button
         {
             Text = "TEST DASHBOARD",
@@ -67,7 +66,10 @@ public class LoginPage : ContentPage
             CornerRadius = 12
         };
 
-        testDashboardButton.Clicked += OnTestDashboardClicked;
+        testDashboardButton.Clicked += async (s, e) =>
+        {
+            await Navigation.PushAsync(new DashboardPage());
+        };
 
         var content = new VerticalStackLayout
         {
@@ -124,7 +126,7 @@ public class LoginPage : ContentPage
             {
                 new Image
                 {
-                    Source = "login-background.png",
+                    Source = "login_background.png",
                     Aspect = Aspect.AspectFill
                 },
 
@@ -153,10 +155,5 @@ public class LoginPage : ContentPage
     private async void OnCreateAccountClicked(object? sender, EventArgs e)
     {
         await Navigation.PushAsync(new RegisterPage());
-    }
-
-    private async void OnTestDashboardClicked(object? sender, EventArgs e)
-    {
-        await Navigation.PushAsync(new DashboardPage());
     }
 }
