@@ -1,0 +1,14 @@
+
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <Color x:Key="Primary">#D4AF37</Color>
+    <Color x:Key="Secondary">#1C1E23</Color>
+    <Color x:Key="BackgroundDark">#101114</Color>
+    <Color x:Key="SurfaceDark">#1C1E23</Color>
+    <Color x:Key="TextLight">#FFFFFF</Color>
+    <Color x:Key="TextMuted">#A5A5A5</Color>
+
+</ResourceDictionary>
