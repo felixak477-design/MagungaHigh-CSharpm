@@ -1,3 +1,4 @@
+
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Media;
 
@@ -6,6 +7,7 @@ namespace MagungaHigh;
 public class RegisterPage : ContentPage
 {
     private readonly Label logoLabel;
+
     private readonly Entry realNameEntry;
     private readonly Entry usernameEntry;
     private readonly Entry nicknameEntry;
@@ -13,6 +15,9 @@ public class RegisterPage : ContentPage
     private readonly Entry phoneEntry;
     private readonly Entry passwordEntry;
     private readonly Entry confirmPasswordEntry;
+    private readonly Entry institutionEntry;
+
+    private readonly Picker institutionTypePicker;
     private readonly DatePicker dateOfBirthPicker;
 
     private readonly Image profilePreview;
@@ -21,9 +26,12 @@ public class RegisterPage : ContentPage
     private FileResult? profilePhoto;
     private FileResult? coverPhoto;
 
-    private bool isAnimating;
+    private readonly Button registerButton;
 
+    private bool isAnimating;
     private int glowIndex;
+
+    private readonly FirebaseAuthService authService = new();
 
     private readonly Color[] glowColors =
     {
@@ -58,9 +66,32 @@ public class RegisterPage : ContentPage
         phoneEntry = CreateEntry("Phone number");
         passwordEntry = CreateEntry("Create password", true);
         confirmPasswordEntry = CreateEntry("Confirm password", true);
+        institutionEntry = CreateEntry("Type your institution name");
 
         emailEntry.Keyboard = Keyboard.Email;
         phoneEntry.Keyboard = Keyboard.Telephone;
+
+        institutionTypePicker = new Picker
+        {
+            Title = "Select institution category",
+            TextColor = Colors.White,
+            TitleColor = Colors.LightGray,
+            BackgroundColor = Color.FromArgb("#202B40"),
+            HeightRequest = 55,
+            ItemsSource = new List<string>
+            {
+                "Primary School",
+                "Secondary School",
+                "College",
+                "University",
+                "Technical Institution",
+                "Vocational Training Centre",
+                "Training Centre",
+                "Workplace or Company",
+                "Religious Institution",
+                "Other Institution"
+            }
+        };
 
         dateOfBirthPicker = new DatePicker
         {
@@ -82,7 +113,7 @@ public class RegisterPage : ContentPage
             "Choose Cover Photo",
             PickCoverPhotoAsync);
 
-        var registerButton = new Button
+        registerButton = new Button
         {
             Text = "CREATE ZENOVA ACCOUNT",
             BackgroundColor = Color.FromArgb("#D4AF37"),
@@ -153,6 +184,33 @@ public class RegisterPage : ContentPage
 
                 dateOfBirthPicker,
 
+                SectionTitle("INSTITUTION INFORMATION"),
+
+                new Label
+                {
+                    Text = "Institution name",
+                    TextColor = Colors.White,
+                    FontAttributes = FontAttributes.Bold
+                },
+
+                institutionEntry,
+
+                new Label
+                {
+                    Text = "Type the full name yourself. It can be any institution.",
+                    TextColor = Color.FromArgb("#B8C2D6"),
+                    FontSize = 12
+                },
+
+                new Label
+                {
+                    Text = "Institution category",
+                    TextColor = Colors.White,
+                    FontAttributes = FontAttributes.Bold
+                },
+
+                institutionTypePicker,
+
                 SectionTitle("ACCOUNT INFORMATION"),
                 emailEntry,
                 phoneEntry,
@@ -191,8 +249,8 @@ public class RegisterPage : ContentPage
 
                 new Label
                 {
-                    Text = "Your photos will appear on your public profile.",
-                    TextColor = Color.FromArgb("#B8C2D6"),
+                    Text = "Photo uploading will be connected in the next step.",
+                    TextColor = Color.FromArgb("#D4AF37"),
                     FontSize = 12
                 },
 
@@ -220,11 +278,14 @@ public class RegisterPage : ContentPage
         nicknameEntry.Focused += OnInputFocused;
         emailEntry.Focused += OnInputFocused;
         phoneEntry.Focused += OnInputFocused;
+        institutionEntry.Focused += OnInputFocused;
         passwordEntry.Focused += OnInputFocused;
         confirmPasswordEntry.Focused += OnInputFocused;
     }
 
-    private Entry CreateEntry(string placeholder, bool password = false)
+    private Entry CreateEntry(
+        string placeholder,
+        bool password = false)
     {
         return new Entry
         {
@@ -248,7 +309,9 @@ public class RegisterPage : ContentPage
         };
     }
 
-    private Button CreatePhotoButton(string text, Func<Task> action)
+    private Button CreatePhotoButton(
+        string text,
+        Func<Task> action)
     {
         var button = new Button
         {
@@ -291,7 +354,9 @@ public class RegisterPage : ContentPage
         };
     }
 
-    private async void OnInputFocused(object? sender, FocusEventArgs e)
+    private async void OnInputFocused(
+        object? sender,
+        FocusEventArgs e)
     {
         await ChangeGlowAsync();
     }
@@ -323,7 +388,8 @@ public class RegisterPage : ContentPage
     {
         try
         {
-            profilePhoto = await MediaPicker.Default.PickPhotoAsync();
+            profilePhoto =
+                await MediaPicker.Default.PickPhotoAsync();
 
             if (profilePhoto != null)
             {
@@ -344,7 +410,8 @@ public class RegisterPage : ContentPage
     {
         try
         {
-            coverPhoto = await MediaPicker.Default.PickPhotoAsync();
+            coverPhoto =
+                await MediaPicker.Default.PickPhotoAsync();
 
             if (coverPhoto != null)
             {
@@ -362,25 +429,51 @@ public class RegisterPage : ContentPage
     }
 
     private async void RegisterButton_Clicked(
-        object? sender, EventArgs e)
+        object? sender,
+        EventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(realNameEntry.Text) ||
-            string.IsNullOrWhiteSpace(usernameEntry.Text) ||
-            string.IsNullOrWhiteSpace(nicknameEntry.Text) ||
-            string.IsNullOrWhiteSpace(emailEntry.Text) ||
-            string.IsNullOrWhiteSpace(phoneEntry.Text) ||
-            string.IsNullOrWhiteSpace(passwordEntry.Text) ||
-            string.IsNullOrWhiteSpace(confirmPasswordEntry.Text))
+        if (registerButton.IsEnabled == false)
+            return;
+
+        string realName = realNameEntry.Text?.Trim() ?? "";
+        string username = usernameEntry.Text?.Trim().ToLowerInvariant() ?? "";
+        string nickname = nicknameEntry.Text?.Trim() ?? "";
+        string email = emailEntry.Text?.Trim().ToLowerInvariant() ?? "";
+        string phone = phoneEntry.Text?.Trim() ?? "";
+        string password = passwordEntry.Text ?? "";
+        string confirmPassword = confirmPasswordEntry.Text ?? "";
+        string institution = institutionEntry.Text?.Trim() ?? "";
+        string institutionType = institutionTypePicker.SelectedItem?.ToString() ?? "";
+
+        if (string.IsNullOrWhiteSpace(realName) ||
+            string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(nickname) ||
+            string.IsNullOrWhiteSpace(email) ||
+            string.IsNullOrWhiteSpace(phone) ||
+            string.IsNullOrWhiteSpace(password) ||
+            string.IsNullOrWhiteSpace(confirmPassword) ||
+            string.IsNullOrWhiteSpace(institution) ||
+            string.IsNullOrWhiteSpace(institutionType))
         {
             await DisplayAlert(
                 "Missing information",
-                "Please complete all the fields.",
+                "Please complete all registration fields.",
                 "OK");
 
             return;
         }
 
-        if (passwordEntry.Text != confirmPasswordEntry.Text)
+        if (username.Length < 3 || username.Length > 30)
+        {
+            await DisplayAlert(
+                "Invalid username",
+                "Your username must contain between 3 and 30 characters.",
+                "OK");
+
+            return;
+        }
+
+        if (password != confirmPassword)
         {
             await DisplayAlert(
                 "Password mismatch",
@@ -390,7 +483,7 @@ public class RegisterPage : ContentPage
             return;
         }
 
-        if (passwordEntry.Text!.Length < 6)
+        if (password.Length < 6)
         {
             await DisplayAlert(
                 "Weak password",
@@ -400,19 +493,50 @@ public class RegisterPage : ContentPage
             return;
         }
 
-        if (profilePhoto == null || coverPhoto == null)
+        if (dateOfBirthPicker.Date > DateTime.Today)
         {
             await DisplayAlert(
-                "Photos required",
-                "Please choose both a profile picture and a cover photo.",
+                "Invalid date",
+                "Please select a valid date of birth.",
                 "OK");
 
             return;
         }
 
-        await DisplayAlert(
-            "Registration details ready",
-            "Your information has been collected. Secure account creation and profile photo uploading will be connected in the next step.",
-            "OK");
+        registerButton.IsEnabled = false;
+        registerButton.Text = "CREATING ACCOUNT...";
+
+        try
+        {
+            var user = await authService.RegisterMemberAsync(
+                realName,
+                username,
+                nickname,
+                email,
+                phone,
+                dateOfBirthPicker.Date.ToString("yyyy-MM-dd"),
+                institution,
+                institutionType,
+                password);
+
+            await DisplayAlert(
+                "Account created",
+                "Your ZENOVA account has been created. Check your email and verify your address before logging in.",
+                "OK");
+
+            await Navigation.PopAsync();
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert(
+                "Registration failed",
+                ex.Message,
+                "OK");
+        }
+        finally
+        {
+            registerButton.IsEnabled = true;
+            registerButton.Text = "CREATE ZENOVA ACCOUNT";
+        }
     }
 }
