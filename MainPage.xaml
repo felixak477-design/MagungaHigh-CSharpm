@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="MagungaHigh.MainPage"
+    Title="The Magunga High">
+
+    <ScrollView>
+        <VerticalStackLayout
+            Padding="24"
+            Spacing="22"
+            VerticalOptions="Center">
+
+            <Label
+                Text="THE MAGUNGA HIGH"
+                FontSize="28"
+                FontAttributes="Bold"
+                TextColor="#D4AF37"
+                HorizontalOptions="Center"
+                HorizontalTextAlignment="Center" />
+
+            <Label
+                Text="SCHOOL PORTAL"
+                FontSize="15"
+                TextColor="White"
+                HorizontalOptions="Center" />
+
+            <BoxView
+                HeightRequest="2"
+                Color="#D4AF37"
+                WidthRequest="100"
+                HorizontalOptions="Center" />
+
+            <Label
+                Text="Welcome"
+                FontSize="30"
+                FontAttributes="Bold"
+                HorizontalOptions="Center" />
+
+            <Label
+                Text="Your learning and school community, in one place."
+                FontSize="15"
+                TextColor="#A5A5A5"
+                HorizontalTextAlignment="Center"
+                HorizontalOptions="Center" />
+
+            <Button
+                x:Name="LoginButton"
+                Text="LOGIN"
+                Clicked="OnLoginClicked" />
+
+            <Button
+                x:Name="RegisterButton"
+                Text="CREATE ACCOUNT"
+                BackgroundColor="#1C1E23"
+                TextColor="#D4AF37"
+                BorderColor="#D4AF37"
+                BorderWidth="1"
+                Clicked="OnRegisterClicked" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>
