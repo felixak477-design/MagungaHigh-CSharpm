@@ -1,4 +1,3 @@
-
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Media;
 
@@ -111,11 +110,11 @@ public class RegisterPage : ContentPage
 
         var profileButton = CreateButton(
             "Choose Profile Picture",
-            async () => await ChooseProfilePhotoAsync());
+            ChooseProfilePhotoAsync);
 
         var coverButton = CreateButton(
             "Choose Cover Photo",
-            async () => await ChooseCoverPhotoAsync());
+            ChooseCoverPhotoAsync);
 
         registerButton = new Button
         {
@@ -286,7 +285,8 @@ public class RegisterPage : ContentPage
     {
         try
         {
-            var photo = await MediaPicker.Default.PickPhotoAsync();
+            var photo =
+                await MediaPicker.Default.PickPhotoAsync();
 
             if (photo == null)
                 return;
@@ -309,7 +309,8 @@ public class RegisterPage : ContentPage
     {
         try
         {
-            var photo = await MediaPicker.Default.PickPhotoAsync();
+            var photo =
+                await MediaPicker.Default.PickPhotoAsync();
 
             if (photo == null)
                 return;
@@ -333,14 +334,32 @@ public class RegisterPage : ContentPage
         if (isRegistering)
             return;
 
-        string realName = realNameEntry.Text?.Trim() ?? "";
-        string username = usernameEntry.Text?.Trim().ToLowerInvariant() ?? "";
-        string nickname = nicknameEntry.Text?.Trim() ?? "";
-        string email = emailEntry.Text?.Trim() ?? "";
-        string phone = phoneEntry.Text?.Trim() ?? "";
-        string password = passwordEntry.Text ?? "";
-        string confirmPassword = confirmPasswordEntry.Text ?? "";
-        string institution = institutionEntry.Text?.Trim() ?? "";
+        string realName =
+            realNameEntry.Text?.Trim() ?? "";
+
+        string username =
+            usernameEntry.Text?.Trim().ToLowerInvariant() ?? "";
+
+        string nickname =
+            nicknameEntry.Text?.Trim() ?? "";
+
+        string email =
+            emailEntry.Text?.Trim() ?? "";
+
+        string phone =
+            phoneEntry.Text?.Trim() ?? "";
+
+        string password =
+            passwordEntry.Text ?? "";
+
+        string confirmPassword =
+            confirmPasswordEntry.Text ?? "";
+
+        string institution =
+            institutionEntry.Text?.Trim() ?? "";
+
+        DateTime dateOfBirth =
+            dateOfBirthPicker.Date;
 
         if (string.IsNullOrWhiteSpace(realName) ||
             string.IsNullOrWhiteSpace(username) ||
@@ -353,6 +372,7 @@ public class RegisterPage : ContentPage
                 "Missing details",
                 "Please complete all personal and institution fields.",
                 "OK");
+
             return;
         }
 
@@ -362,24 +382,28 @@ public class RegisterPage : ContentPage
                 "Institution type",
                 "Please select your institution type.",
                 "OK");
+
             return;
         }
 
-        if (dateOfBirthPicker.Date >= DateTime.Today)
+        if (dateOfBirth >= DateTime.Today)
         {
             await DisplayAlert(
                 "Date of birth",
                 "Please enter a valid date of birth.",
                 "OK");
+
             return;
         }
 
-        if (username.Length < 3 || username.Length > 30)
+        if (username.Length < 3 ||
+            username.Length > 30)
         {
             await DisplayAlert(
                 "Username",
                 "Your username must contain between 3 and 30 characters.",
                 "OK");
+
             return;
         }
 
@@ -389,6 +413,7 @@ public class RegisterPage : ContentPage
                 "Password",
                 "Your password must contain at least 6 characters.",
                 "OK");
+
             return;
         }
 
@@ -398,15 +423,18 @@ public class RegisterPage : ContentPage
                 "Password",
                 "The passwords do not match.",
                 "OK");
+
             return;
         }
 
-        if (profilePhoto == null || coverPhoto == null)
+        if (profilePhoto == null ||
+            coverPhoto == null)
         {
             await DisplayAlert(
                 "Photos required",
                 "Please choose both a profile picture and a cover photo.",
                 "OK");
+
             return;
         }
 
@@ -415,19 +443,27 @@ public class RegisterPage : ContentPage
 
         try
         {
-            statusLabel.Text = "Uploading profile picture...";
+            registerButton.Text = "UPLOADING PHOTOS...";
+
+            statusLabel.Text =
+                "Uploading profile picture...";
 
             string profileUrl =
                 await uploadService.UploadProfilePhotoAsync(
                     profilePhoto);
 
-            statusLabel.Text = "Uploading cover photo...";
+            statusLabel.Text =
+                "Uploading cover photo...";
 
             string coverUrl =
                 await uploadService.UploadCoverPhotoAsync(
                     coverPhoto);
 
-            statusLabel.Text = "Creating your ZENOVA account...";
+            statusLabel.Text =
+                "Creating your ZENOVA account...";
+
+            registerButton.Text =
+                "CREATING ACCOUNT...";
 
             string institutionType =
                 institutionTypePicker.SelectedItem.ToString()!;
@@ -438,14 +474,15 @@ public class RegisterPage : ContentPage
                 nickname,
                 email,
                 phone,
-                dateOfBirthPicker.Date,
+                dateOfBirth,
                 institution,
                 institutionType,
                 profileUrl,
                 coverUrl,
                 password);
 
-            statusLabel.Text = "Account created successfully.";
+            statusLabel.Text =
+                "Account created successfully.";
 
             await DisplayAlert(
                 "Welcome to ZENOVA",
@@ -456,7 +493,8 @@ public class RegisterPage : ContentPage
         }
         catch (Exception ex)
         {
-            statusLabel.Text = "Registration failed.";
+            statusLabel.Text =
+                "Registration failed.";
 
             await DisplayAlert(
                 "Registration error",
@@ -467,6 +505,7 @@ public class RegisterPage : ContentPage
         {
             isRegistering = false;
             registerButton.IsEnabled = true;
+            registerButton.Text = "CREATE ACCOUNT";
         }
     }
 }
