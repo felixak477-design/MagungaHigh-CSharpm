@@ -1,4 +1,3 @@
-
 namespace MagungaHigh;
 
 public partial class App : Application
@@ -7,6 +6,10 @@ public partial class App : Application
     {
         InitializeComponent();
 
-        MainPage = new MainPage();
+        MainPage = new NavigationPage(new LoginPage())
+        {
+            BarBackgroundColor = Color.FromArgb("#10182B"),
+            BarTextColor = Color.FromArgb("#D4AF37")
+        };
     }
 }
