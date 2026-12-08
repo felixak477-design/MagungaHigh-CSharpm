@@ -1,0 +1,43 @@
+
+name: Build Magunga High Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Restore project
+        run: dotnet restore MagungaHigh.csproj
+
+      - name: Build Android APK
+        run: dotnet publish MagungaHigh.csproj -f net10.0-android -c Release -p:AndroidPackageFormat=apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MagungaHigh-Android
+          path: bin/Release/net10.0-android/publish/*.apk
+          if-no-files-found: error
