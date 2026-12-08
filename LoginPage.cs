@@ -60,6 +60,7 @@ public class LoginPage : ContentPage
             Padding = new Thickness(25, 40),
             Spacing = 20,
             VerticalOptions = LayoutOptions.Center,
+
             Children =
             {
                 new Label
@@ -137,9 +138,6 @@ public class LoginPage : ContentPage
 
     private async void OnCreateAccountClicked(object? sender, EventArgs e)
     {
-        await DisplayAlert(
-            "Create Account",
-            "The registration screen will be added next.",
-            "OK");
+        await Navigation.PushAsync(new RegisterPage());
     }
 }
