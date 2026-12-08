@@ -1,3 +1,4 @@
+
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Maui.Media;
@@ -9,28 +10,36 @@ public class CloudinaryUploadService
     private static readonly HttpClient http = new();
 
     private const string CloudName = "kvw56gnz";
-    private const string UploadPreset = "Images";
+
+    private const string ProfileUploadPreset =
+        "zenova_profile_unsigned";
+
+    private const string CoverUploadPreset =
+        "zenova_cover_unsigned";
 
     private const long MaxImageSize = 3 * 1024 * 1024;
 
     public Task<string> UploadProfilePhotoAsync(FileResult photo)
     {
-        return UploadImageAsync(photo, "zenova-profiles");
+        return UploadImageAsync(photo, ProfileUploadPreset);
     }
 
     public Task<string> UploadCoverPhotoAsync(FileResult photo)
     {
-        return UploadImageAsync(photo, "zenova-covers");
+        return UploadImageAsync(photo, CoverUploadPreset);
     }
 
     private async Task<string> UploadImageAsync(
         FileResult photo,
-        string folder)
+        string uploadPreset)
     {
         if (photo == null)
+        {
             throw new Exception("Please select an image.");
+        }
 
-        string contentType = photo.ContentType?.ToLowerInvariant() ?? "";
+        string contentType =
+            photo.ContentType?.ToLowerInvariant() ?? "";
 
         if (contentType != "image/jpeg" &&
             contentType != "image/png" &&
@@ -59,12 +68,8 @@ public class CloudinaryUploadService
         using var form = new MultipartFormDataContent();
 
         form.Add(
-            new StringContent(UploadPreset),
+            new StringContent(uploadPreset),
             "upload_preset");
-
-        form.Add(
-            new StringContent(folder),
-            "folder");
 
         var imageContent = new ByteArrayContent(
             memoryStream.ToArray());
@@ -110,6 +115,14 @@ public class CloudinaryUploadService
                 "Cloudinary did not return an image URL.");
         }
 
-        return secureUrl.GetString()!;
+        string? imageUrl = secureUrl.GetString();
+
+        if (string.IsNullOrWhiteSpace(imageUrl))
+        {
+            throw new Exception(
+                "Cloudinary returned an empty image URL.");
+        }
+
+        return imageUrl;
     }
 }
