@@ -6,78 +6,76 @@ namespace MagungaHigh;
 
 public class RegisterPage : ContentPage
 {
-    private readonly Label logoLabel;
+    private readonly FirebaseAuthService authService = new();
+    private readonly CloudinaryUploadService uploadService = new();
 
-    private readonly Entry realNameEntry;
-    private readonly Entry usernameEntry;
-    private readonly Entry nicknameEntry;
-    private readonly Entry emailEntry;
-    private readonly Entry phoneEntry;
-    private readonly Entry passwordEntry;
-    private readonly Entry confirmPasswordEntry;
-    private readonly Entry institutionEntry;
+    private Entry realNameEntry = null!;
+    private Entry usernameEntry = null!;
+    private Entry nicknameEntry = null!;
+    private Entry emailEntry = null!;
+    private Entry phoneEntry = null!;
+    private Entry passwordEntry = null!;
+    private Entry confirmPasswordEntry = null!;
+    private Entry institutionEntry = null!;
 
-    private readonly Picker institutionTypePicker;
-    private readonly DatePicker dateOfBirthPicker;
+    private Picker institutionTypePicker = null!;
+    private DatePicker dateOfBirthPicker = null!;
 
-    private readonly Image profilePreview;
-    private readonly Image coverPreview;
+    private Image profilePreview = null!;
+    private Image coverPreview = null!;
+
+    private Label statusLabel = null!;
+    private Button registerButton = null!;
 
     private FileResult? profilePhoto;
     private FileResult? coverPhoto;
 
-    private readonly Button registerButton;
+    private bool isRegistering;
 
-    private bool isAnimating;
-    private int glowIndex;
+    private readonly Color backgroundColor =
+        Color.FromArgb("#10182B");
 
-    private readonly FirebaseAuthService authService = new();
+    private readonly Color goldColor =
+        Color.FromArgb("#D4AF37");
 
-    private readonly Color[] glowColors =
-    {
-        Color.FromArgb("#D4AF37"),
-        Color.FromArgb("#00D9FF"),
-        Color.FromArgb("#A855F7"),
-        Color.FromArgb("#00FF99"),
-        Color.FromArgb("#FF4D8D")
-    };
+    private readonly Color fieldColor =
+        Color.FromArgb("#202A40");
 
     public RegisterPage()
     {
         Title = "Create Account";
-        BackgroundColor = Color.FromArgb("#080F20");
+        BackgroundColor = backgroundColor;
 
-        logoLabel = new Label
-        {
-            Text = "ZENOVA",
-            FontSize = 36,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = glowColors[0],
-            CharacterSpacing = 5,
-            HorizontalTextAlignment = TextAlignment.Center
-        };
+        BuildPage();
+    }
 
-        ApplyGlow(glowColors[0]);
-
-        realNameEntry = CreateEntry("Your real name");
-        usernameEntry = CreateEntry("Choose a username");
-        nicknameEntry = CreateEntry("Choose your nickname");
+    private void BuildPage()
+    {
+        realNameEntry = CreateEntry("Full real name");
+        usernameEntry = CreateEntry("Username");
+        nicknameEntry = CreateEntry("Public nickname");
         emailEntry = CreateEntry("Email address");
-        phoneEntry = CreateEntry("Phone number");
-        passwordEntry = CreateEntry("Create password", true);
-        confirmPasswordEntry = CreateEntry("Confirm password", true);
-        institutionEntry = CreateEntry("Type your institution name");
-
         emailEntry.Keyboard = Keyboard.Email;
+
+        phoneEntry = CreateEntry("Phone number");
         phoneEntry.Keyboard = Keyboard.Telephone;
+
+        passwordEntry = CreateEntry("Password");
+        passwordEntry.IsPassword = true;
+
+        confirmPasswordEntry =
+            CreateEntry("Confirm password");
+
+        confirmPasswordEntry.IsPassword = true;
+
+        institutionEntry =
+            CreateEntry("Institution name");
 
         institutionTypePicker = new Picker
         {
-            Title = "Select institution category",
+            Title = "Select institution type",
             TextColor = Colors.White,
-            TitleColor = Colors.LightGray,
-            BackgroundColor = Color.FromArgb("#202B40"),
-            HeightRequest = 55,
+            BackgroundColor = fieldColor,
             ItemsSource = new List<string>
             {
                 "Primary School",
@@ -96,306 +94,207 @@ public class RegisterPage : ContentPage
         dateOfBirthPicker = new DatePicker
         {
             MaximumDate = DateTime.Today,
-            Date = new DateTime(2000, 1, 1),
-            TextColor = Colors.White,
-            BackgroundColor = Color.FromArgb("#202B40"),
-            HeightRequest = 55
+            Date = DateTime.Today.AddYears(-18),
+            TextColor = Colors.White
         };
 
-        profilePreview = CreatePhotoPreview();
-        coverPreview = CreatePhotoPreview();
+        profilePreview = CreatePreview();
+        coverPreview = CreatePreview();
 
-        var profileButton = CreatePhotoButton(
+        statusLabel = new Label
+        {
+            Text = "",
+            TextColor = goldColor,
+            FontSize = 13,
+            HorizontalTextAlignment = TextAlignment.Center
+        };
+
+        var profileButton = CreateButton(
             "Choose Profile Picture",
-            PickProfilePhotoAsync);
+            async () => await ChooseProfilePhotoAsync());
 
-        var coverButton = CreatePhotoButton(
+        var coverButton = CreateButton(
             "Choose Cover Photo",
-            PickCoverPhotoAsync);
+            async () => await ChooseCoverPhotoAsync());
 
         registerButton = new Button
         {
-            Text = "CREATE ZENOVA ACCOUNT",
-            BackgroundColor = Color.FromArgb("#D4AF37"),
+            Text = "CREATE ACCOUNT",
+            BackgroundColor = goldColor,
             TextColor = Colors.Black,
             FontAttributes = FontAttributes.Bold,
-            FontSize = 16,
-            HeightRequest = 55,
-            CornerRadius = 14
+            CornerRadius = 12,
+            HeightRequest = 52
         };
 
-        registerButton.Clicked += RegisterButton_Clicked;
+        registerButton.Clicked +=
+            async (s, e) => await RegisterAsync();
 
-        var backButton = new Button
+        var content = new VerticalStackLayout
         {
-            Text = "Already have an account? Login",
-            BackgroundColor = Colors.Transparent,
-            TextColor = Color.FromArgb("#D4AF37")
+            Padding = new Thickness(22, 20),
+            Spacing = 14
         };
 
-        backButton.Clicked += async (s, e) =>
+        content.Children.Add(new Label
         {
-            await Navigation.PopAsync();
-        };
+            Text = "JOIN ZENOVA",
+            FontSize = 27,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = goldColor,
+            HorizontalTextAlignment = TextAlignment.Center
+        });
 
-        var layout = new VerticalStackLayout
+        content.Children.Add(new Label
         {
-            Padding = new Thickness(22, 35, 22, 40),
-            Spacing = 15,
-            Children =
-            {
-                logoLabel,
+            Text = "Create your account and connect with people from different institutions.",
+            FontSize = 14,
+            TextColor = Colors.White,
+            HorizontalTextAlignment = TextAlignment.Center
+        });
 
-                new Label
-                {
-                    Text = "CREATE YOUR ACCOUNT",
-                    TextColor = Colors.White,
-                    FontSize = 21,
-                    FontAttributes = FontAttributes.Bold,
-                    HorizontalTextAlignment = TextAlignment.Center
-                },
+        AddSection(content, "PERSONAL DETAILS");
 
-                new Label
-                {
-                    Text = "Join ZENOVA. Connect, learn and grow.",
-                    TextColor = Color.FromArgb("#B8C2D6"),
-                    FontSize = 14,
-                    HorizontalTextAlignment = TextAlignment.Center
-                },
+        AddField(content, "Real name", realNameEntry);
+        AddField(content, "Username", usernameEntry);
+        AddField(content, "Public nickname", nicknameEntry);
+        AddField(content, "Email", emailEntry);
+        AddField(content, "Phone number", phoneEntry);
+        AddField(content, "Date of birth", dateOfBirthPicker);
+        AddField(content, "Password", passwordEntry);
+        AddField(content, "Confirm password", confirmPasswordEntry);
 
-                SectionTitle("PERSONAL INFORMATION"),
-                realNameEntry,
-                usernameEntry,
-                nicknameEntry,
+        AddSection(content, "INSTITUTION");
 
-                new Label
-                {
-                    Text = "Your nickname is the name other members will see.",
-                    TextColor = Color.FromArgb("#D4AF37"),
-                    FontSize = 12
-                },
+        AddField(content, "Institution name", institutionEntry);
+        AddField(content, "Institution type", institutionTypePicker);
 
-                new Label
-                {
-                    Text = "Date of birth",
-                    TextColor = Colors.White,
-                    FontAttributes = FontAttributes.Bold
-                },
+        AddSection(content, "PROFILE PHOTOS");
 
-                dateOfBirthPicker,
+        content.Children.Add(new Label
+        {
+            Text = "Profile picture",
+            TextColor = Colors.White
+        });
 
-                SectionTitle("INSTITUTION INFORMATION"),
+        content.Children.Add(profilePreview);
+        content.Children.Add(profileButton);
 
-                new Label
-                {
-                    Text = "Institution name",
-                    TextColor = Colors.White,
-                    FontAttributes = FontAttributes.Bold
-                },
+        content.Children.Add(new Label
+        {
+            Text = "Cover photo",
+            TextColor = Colors.White
+        });
 
-                institutionEntry,
+        content.Children.Add(coverPreview);
+        content.Children.Add(coverButton);
 
-                new Label
-                {
-                    Text = "Type the full name yourself. It can be any institution.",
-                    TextColor = Color.FromArgb("#B8C2D6"),
-                    FontSize = 12
-                },
+        content.Children.Add(new Label
+        {
+            Text = "Your public profile displays your nickname, institution and selected photos. Your real name, phone number and date of birth remain private.",
+            FontSize = 12,
+            TextColor = Colors.LightGray
+        });
 
-                new Label
-                {
-                    Text = "Institution category",
-                    TextColor = Colors.White,
-                    FontAttributes = FontAttributes.Bold
-                },
+        content.Children.Add(statusLabel);
+        content.Children.Add(registerButton);
 
-                institutionTypePicker,
-
-                SectionTitle("ACCOUNT INFORMATION"),
-                emailEntry,
-                phoneEntry,
-
-                new Label
-                {
-                    Text = "Your phone number and email will remain private.",
-                    TextColor = Color.FromArgb("#B8C2D6"),
-                    FontSize = 12
-                },
-
-                passwordEntry,
-                confirmPasswordEntry,
-
-                SectionTitle("YOUR PHOTOS"),
-
-                new Label
-                {
-                    Text = "Profile picture",
-                    TextColor = Colors.White,
-                    FontAttributes = FontAttributes.Bold
-                },
-
-                profilePreview,
-                profileButton,
-
-                new Label
-                {
-                    Text = "Cover photo",
-                    TextColor = Colors.White,
-                    FontAttributes = FontAttributes.Bold
-                },
-
-                coverPreview,
-                coverButton,
-
-                new Label
-                {
-                    Text = "Photo uploading will be connected in the next step.",
-                    TextColor = Color.FromArgb("#D4AF37"),
-                    FontSize = 12
-                },
-
-                registerButton,
-                backButton
-            }
-        };
-
-        layout.GestureRecognizers.Add(
-            new TapGestureRecognizer
-            {
-                Command = new Command(async () =>
-                {
-                    await ChangeGlowAsync();
-                })
-            });
+        content.Children.Add(new Label
+        {
+            Text = "By creating an account, you agree to use ZENOVA responsibly.",
+            FontSize = 11,
+            TextColor = Colors.LightGray,
+            HorizontalTextAlignment = TextAlignment.Center
+        });
 
         Content = new ScrollView
         {
-            Content = layout
+            Content = content
         };
-
-        realNameEntry.Focused += OnInputFocused;
-        usernameEntry.Focused += OnInputFocused;
-        nicknameEntry.Focused += OnInputFocused;
-        emailEntry.Focused += OnInputFocused;
-        phoneEntry.Focused += OnInputFocused;
-        institutionEntry.Focused += OnInputFocused;
-        passwordEntry.Focused += OnInputFocused;
-        confirmPasswordEntry.Focused += OnInputFocused;
     }
 
-    private Entry CreateEntry(
-        string placeholder,
-        bool password = false)
+    private Entry CreateEntry(string placeholder)
     {
         return new Entry
         {
             Placeholder = placeholder,
             PlaceholderColor = Colors.LightGray,
             TextColor = Colors.White,
-            IsPassword = password,
-            BackgroundColor = Color.FromArgb("#202B40"),
-            HeightRequest = 55
+            BackgroundColor = fieldColor,
+            HeightRequest = 48
         };
     }
 
-    private Image CreatePhotoPreview()
+    private Image CreatePreview()
     {
         return new Image
         {
-            Source = null,
             HeightRequest = 150,
             Aspect = Aspect.AspectFill,
-            BackgroundColor = Color.FromArgb("#202B40")
+            BackgroundColor = fieldColor
         };
     }
 
-    private Button CreatePhotoButton(
-        string text,
+    private Button CreateButton(
+        string title,
         Func<Task> action)
     {
         var button = new Button
         {
-            Text = text,
-            BackgroundColor = Color.FromArgb("#26344D"),
-            TextColor = Color.FromArgb("#D4AF37"),
+            Text = title,
+            BackgroundColor = fieldColor,
+            TextColor = goldColor,
             CornerRadius = 10
         };
 
         button.Clicked += async (s, e) =>
-        {
             await action();
-        };
 
         return button;
     }
 
-    private Label SectionTitle(string text)
+    private void AddSection(
+        VerticalStackLayout layout,
+        string title)
     {
-        return new Label
+        layout.Children.Add(new Label
         {
-            Text = text,
-            TextColor = Color.FromArgb("#D4AF37"),
+            Text = title,
+            FontSize = 15,
             FontAttributes = FontAttributes.Bold,
-            FontSize = 14,
-            Margin = new Thickness(0, 12, 0, 2)
-        };
+            TextColor = goldColor,
+            Margin = new Thickness(0, 12, 0, 0)
+        });
     }
 
-    private void ApplyGlow(Color color)
+    private void AddField(
+        VerticalStackLayout layout,
+        string title,
+        View control)
     {
-        logoLabel.TextColor = color;
-
-        logoLabel.Shadow = new Shadow
+        layout.Children.Add(new Label
         {
-            Brush = new SolidColorBrush(color),
-            Offset = new Point(0, 0),
-            Radius = 25,
-            Opacity = 1
-        };
+            Text = title,
+            TextColor = Colors.LightGray,
+            FontSize = 12
+        });
+
+        layout.Children.Add(control);
     }
 
-    private async void OnInputFocused(
-        object? sender,
-        FocusEventArgs e)
-    {
-        await ChangeGlowAsync();
-    }
-
-    private async Task ChangeGlowAsync()
-    {
-        if (isAnimating)
-            return;
-
-        isAnimating = true;
-
-        try
-        {
-            glowIndex = (glowIndex + 1) % glowColors.Length;
-
-            await logoLabel.ScaleTo(1.08, 130);
-
-            ApplyGlow(glowColors[glowIndex]);
-
-            await logoLabel.ScaleTo(1.0, 180);
-        }
-        finally
-        {
-            isAnimating = false;
-        }
-    }
-
-    private async Task PickProfilePhotoAsync()
+    private async Task ChooseProfilePhotoAsync()
     {
         try
         {
-            profilePhoto =
-                await MediaPicker.Default.PickPhotoAsync();
+            var photo = await MediaPicker.Default.PickPhotoAsync();
 
-            if (profilePhoto != null)
-            {
-                profilePreview.Source =
-                    ImageSource.FromFile(profilePhoto.FullPath);
-            }
+            if (photo == null)
+                return;
+
+            profilePhoto = photo;
+
+            profilePreview.Source =
+                ImageSource.FromFile(photo.FullPath);
         }
         catch (Exception ex)
         {
@@ -406,18 +305,19 @@ public class RegisterPage : ContentPage
         }
     }
 
-    private async Task PickCoverPhotoAsync()
+    private async Task ChooseCoverPhotoAsync()
     {
         try
         {
-            coverPhoto =
-                await MediaPicker.Default.PickPhotoAsync();
+            var photo = await MediaPicker.Default.PickPhotoAsync();
 
-            if (coverPhoto != null)
-            {
-                coverPreview.Source =
-                    ImageSource.FromFile(coverPhoto.FullPath);
-            }
+            if (photo == null)
+                return;
+
+            coverPhoto = photo;
+
+            coverPreview.Source =
+                ImageSource.FromFile(photo.FullPath);
         }
         catch (Exception ex)
         {
@@ -428,115 +328,145 @@ public class RegisterPage : ContentPage
         }
     }
 
-    private async void RegisterButton_Clicked(
-        object? sender,
-        EventArgs e)
+    private async Task RegisterAsync()
     {
-        if (registerButton.IsEnabled == false)
+        if (isRegistering)
             return;
 
         string realName = realNameEntry.Text?.Trim() ?? "";
         string username = usernameEntry.Text?.Trim().ToLowerInvariant() ?? "";
         string nickname = nicknameEntry.Text?.Trim() ?? "";
-        string email = emailEntry.Text?.Trim().ToLowerInvariant() ?? "";
+        string email = emailEntry.Text?.Trim() ?? "";
         string phone = phoneEntry.Text?.Trim() ?? "";
         string password = passwordEntry.Text ?? "";
         string confirmPassword = confirmPasswordEntry.Text ?? "";
         string institution = institutionEntry.Text?.Trim() ?? "";
-        string institutionType = institutionTypePicker.SelectedItem?.ToString() ?? "";
 
         if (string.IsNullOrWhiteSpace(realName) ||
             string.IsNullOrWhiteSpace(username) ||
             string.IsNullOrWhiteSpace(nickname) ||
             string.IsNullOrWhiteSpace(email) ||
             string.IsNullOrWhiteSpace(phone) ||
-            string.IsNullOrWhiteSpace(password) ||
-            string.IsNullOrWhiteSpace(confirmPassword) ||
-            string.IsNullOrWhiteSpace(institution) ||
-            string.IsNullOrWhiteSpace(institutionType))
+            string.IsNullOrWhiteSpace(institution))
         {
             await DisplayAlert(
-                "Missing information",
-                "Please complete all registration fields.",
+                "Missing details",
+                "Please complete all personal and institution fields.",
                 "OK");
+            return;
+        }
 
+        if (institutionTypePicker.SelectedItem == null)
+        {
+            await DisplayAlert(
+                "Institution type",
+                "Please select your institution type.",
+                "OK");
+            return;
+        }
+
+        if (dateOfBirthPicker.Date >= DateTime.Today)
+        {
+            await DisplayAlert(
+                "Date of birth",
+                "Please enter a valid date of birth.",
+                "OK");
             return;
         }
 
         if (username.Length < 3 || username.Length > 30)
         {
             await DisplayAlert(
-                "Invalid username",
+                "Username",
                 "Your username must contain between 3 and 30 characters.",
                 "OK");
-
-            return;
-        }
-
-        if (password != confirmPassword)
-        {
-            await DisplayAlert(
-                "Password mismatch",
-                "Your passwords do not match.",
-                "OK");
-
             return;
         }
 
         if (password.Length < 6)
         {
             await DisplayAlert(
-                "Weak password",
+                "Password",
                 "Your password must contain at least 6 characters.",
                 "OK");
-
             return;
         }
 
-        if (dateOfBirthPicker.Date > DateTime.Today)
+        if (password != confirmPassword)
         {
             await DisplayAlert(
-                "Invalid date",
-                "Please select a valid date of birth.",
+                "Password",
+                "The passwords do not match.",
                 "OK");
-
             return;
         }
 
+        if (profilePhoto == null || coverPhoto == null)
+        {
+            await DisplayAlert(
+                "Photos required",
+                "Please choose both a profile picture and a cover photo.",
+                "OK");
+            return;
+        }
+
+        isRegistering = true;
         registerButton.IsEnabled = false;
-        registerButton.Text = "CREATING ACCOUNT...";
 
         try
         {
-            var user = await authService.RegisterMemberAsync(
+            statusLabel.Text = "Uploading profile picture...";
+
+            string profileUrl =
+                await uploadService.UploadProfilePhotoAsync(
+                    profilePhoto);
+
+            statusLabel.Text = "Uploading cover photo...";
+
+            string coverUrl =
+                await uploadService.UploadCoverPhotoAsync(
+                    coverPhoto);
+
+            statusLabel.Text = "Creating your ZENOVA account...";
+
+            string institutionType =
+                institutionTypePicker.SelectedItem.ToString()!;
+
+            await authService.RegisterMemberAsync(
                 realName,
                 username,
                 nickname,
                 email,
                 phone,
-                dateOfBirthPicker.Date.ToString("yyyy-MM-dd"),
+                dateOfBirthPicker.Date,
                 institution,
                 institutionType,
+                profileUrl,
+                coverUrl,
                 password);
 
+            statusLabel.Text = "Account created successfully.";
+
             await DisplayAlert(
-                "Account created",
-                "Your ZENOVA account has been created. Check your email and verify your address before logging in.",
+                "Welcome to ZENOVA",
+                "Your account has been created. Check your email and verify your email address before logging in.",
                 "OK");
 
             await Navigation.PopAsync();
         }
         catch (Exception ex)
         {
+            statusLabel.Text = "Registration failed.";
+
             await DisplayAlert(
-                "Registration failed",
+                "Registration error",
                 ex.Message,
                 "OK");
         }
         finally
         {
+            isRegistering = false;
             registerButton.IsEnabled = true;
-            registerButton.Text = "CREATE ZENOVA ACCOUNT";
         }
     }
 }
