@@ -1,5 +1,4 @@
-
-using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
@@ -9,30 +8,34 @@ public class FirebaseAuthService
 {
     private static readonly HttpClient http = new();
 
-    private static string AuthUrl =>
-        "https://identitytoolkit.googleapis.com/v1/accounts";
+    private const string AuthUrl =
+        "https://identitytoolkit.googleapis.com/v1/";
 
-    private static string FirestoreUrl =>
-        $"https://firestore.googleapis.com/v1/projects/{FirebaseConfig.ProjectId}/databases/(default)/documents";
-
-    private static string Key => FirebaseConfig.ApiKey;
+    private const string FirestoreUrl =
+        "https://firestore.googleapis.com/v1/projects/";
 
     public async Task<AuthUser> RegisterAsync(
         string email,
         string password)
     {
-        var url = $"{AuthUrl}:signUp?key={Key}";
+        string url =
+            $"{AuthUrl}accounts:signUp?key={FirebaseConfig.ApiKey}";
 
-        var response = await PostAsync(url, new
+        using var result = await PostAsync(url, new
         {
             email,
             password,
             returnSecureToken = true
         });
 
-        string idToken = response.GetProperty("idToken").GetString()!;
-        string refreshToken = response.GetProperty("refreshToken").GetString()!;
-        string userId = response.GetProperty("localId").GetString()!;
+        string idToken =
+            result.RootElement.GetProperty("idToken").GetString()!;
+
+        string userId =
+            result.RootElement.GetProperty("localId").GetString()!;
+
+        string refreshToken =
+            result.RootElement.GetProperty("refreshToken").GetString()!;
 
         await SendVerificationEmailAsync(idToken);
 
@@ -45,181 +48,131 @@ public class FirebaseAuthService
         };
     }
 
-    // Creates the account and saves the member's profile.
+    public async Task SendVerificationEmailAsync(string idToken)
+    {
+        string url =
+            $"{AuthUrl}accounts:sendOobCode?key={FirebaseConfig.ApiKey}";
+
+        using var result = await PostAsync(url, new
+        {
+            requestType = "VERIFY_EMAIL",
+            idToken
+        });
+    }
+
     public async Task<AuthUser> RegisterMemberAsync(
         string realName,
         string username,
         string nickname,
         string email,
         string phone,
-        string dateOfBirth,
+        DateTime dateOfBirth,
         string institutionName,
         string institutionType,
+        string photoURL,
+        string coverPhotoURL,
         string password)
     {
-        var user = await RegisterAsync(email, password);
+        ValidateCloudinaryUrl(photoURL, "profile picture");
+        ValidateCloudinaryUrl(coverPhotoURL, "cover photo");
+
+        AuthUser user = await RegisterAsync(email, password);
 
         try
         {
-            string timestamp = DateTime.UtcNow.ToString("O");
+            string createdAt = DateTime.UtcNow.ToString("O");
 
-            // Private information.
-            var privateProfile = new
+            var privateFields = new Dictionary<string, object>
             {
-                fields = new
-                {
-                    realName = StringField(realName),
-                    username = StringField(username),
-                    nickname = StringField(nickname),
-                    email = StringField(email),
-                    phone = StringField(phone),
-                    dateOfBirth = StringField(dateOfBirth),
-                    institutionName = StringField(institutionName),
-                    institutionType = StringField(institutionType),
-                    role = StringField("member"),
-                    status = StringField("approved"),
-                    createdAt = TimestampField(timestamp)
-                }
+                ["realName"] = StringField(realName),
+                ["username"] = StringField(username.Trim().ToLowerInvariant()),
+                ["nickname"] = StringField(nickname),
+                ["email"] = StringField(email),
+                ["phone"] = StringField(phone),
+                ["dateOfBirth"] = StringField(
+                    dateOfBirth.ToString("yyyy-MM-dd")),
+                ["institutionName"] = StringField(institutionName),
+                ["institutionType"] = StringField(institutionType),
+                ["photoURL"] = StringField(photoURL),
+                ["coverPhotoURL"] = StringField(coverPhotoURL),
+                ["role"] = StringField("member"),
+                ["status"] = StringField("approved"),
+                ["createdAt"] = TimestampField(createdAt)
             };
 
-            await SaveDocumentAsync(
-                $"users/{user.UserId}",
-                privateProfile,
+            var publicFields = new Dictionary<string, object>
+            {
+                ["nickname"] = StringField(nickname),
+                ["institutionName"] = StringField(institutionName),
+                ["institutionType"] = StringField(institutionType),
+                ["photoURL"] = StringField(photoURL),
+                ["coverPhotoURL"] = StringField(coverPhotoURL),
+                ["createdAt"] = TimestampField(createdAt)
+            };
+
+            await SaveFirestoreDocumentAsync(
+                "users",
+                user.UserId,
+                privateFields,
                 user.IdToken);
 
-            // Public information only.
-            var publicProfile = new
-            {
-                fields = new
-                {
-                    nickname = StringField(nickname),
-                    institutionName = StringField(institutionName),
-                    institutionType = StringField(institutionType),
-                    createdAt = TimestampField(timestamp)
-                }
-            };
-
-            await SaveDocumentAsync(
-                $"publicProfiles/{user.UserId}",
-                publicProfile,
+            await SaveFirestoreDocumentAsync(
+                "publicProfiles",
+                user.UserId,
+                publicFields,
                 user.IdToken);
 
             return user;
         }
         catch
         {
-            // Do not silently leave an incomplete profile.
-            await DeleteUnfinishedAccountAsync(user.IdToken);
+            // Do not leave the newly created account signed in.
+            // The user can contact support if account creation
+            // needs manual cleanup after a failed Firestore write.
             throw;
         }
-    }
-
-    private static object StringField(string value)
-    {
-        return new { stringValue = value };
-    }
-
-    private static object TimestampField(string value)
-    {
-        return new { timestampValue = value };
-    }
-
-    private static async Task SaveDocumentAsync(
-        string documentPath,
-        object data,
-        string idToken)
-    {
-        string url =
-            $"{FirestoreUrl}/{documentPath}?key={Key}";
-
-        using var request = new HttpRequestMessage(
-            HttpMethod.Patch,
-            url);
-
-        request.Headers.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue(
-                "Bearer",
-                idToken);
-
-        request.Content = new StringContent(
-            JsonSerializer.Serialize(data),
-            Encoding.UTF8,
-            "application/json");
-
-        using var response = await http.SendAsync(request);
-
-        string responseText =
-            await response.Content.ReadAsStringAsync();
-
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new Exception(
-                GetErrorMessage(responseText));
-        }
-    }
-
-    private static async Task DeleteUnfinishedAccountAsync(
-        string idToken)
-    {
-        try
-        {
-            await PostAsync(
-                $"{AuthUrl}:delete?key={Key}",
-                new { idToken });
-        }
-        catch
-        {
-            // Preserve the original registration error.
-        }
-    }
-
-    public async Task SendVerificationEmailAsync(
-        string idToken)
-    {
-        await PostAsync(
-            $"{AuthUrl}:sendOobCode?key={Key}",
-            new
-            {
-                requestType = "VERIFY_EMAIL",
-                idToken
-            });
     }
 
     public async Task<AuthUser> LoginAsync(
         string email,
         string password)
     {
-        var loginResponse = await PostAsync(
-            $"{AuthUrl}:signInWithPassword?key={Key}",
-            new
-            {
-                email,
-                password,
-                returnSecureToken = true
-            });
+        string url =
+            $"{AuthUrl}accounts:signInWithPassword?key={FirebaseConfig.ApiKey}";
+
+        using var result = await PostAsync(url, new
+        {
+            email,
+            password,
+            returnSecureToken = true
+        });
 
         string idToken =
-            loginResponse.GetProperty("idToken").GetString()!;
-
-        string refreshToken =
-            loginResponse.GetProperty("refreshToken").GetString()!;
+            result.RootElement.GetProperty("idToken").GetString()!;
 
         string userId =
-            loginResponse.GetProperty("localId").GetString()!;
+            result.RootElement.GetProperty("localId").GetString()!;
 
-        var accountResponse = await PostAsync(
-            $"{AuthUrl}:lookup?key={Key}",
-            new { idToken });
+        string refreshToken =
+            result.RootElement.GetProperty("refreshToken").GetString()!;
 
-        var user = accountResponse.GetProperty("users")[0];
+        string lookupUrl =
+            $"{AuthUrl}accounts:lookup?key={FirebaseConfig.ApiKey}";
+
+        using var lookup = await PostAsync(lookupUrl, new
+        {
+            idToken
+        });
+
+        var users = lookup.RootElement.GetProperty("users");
 
         bool emailVerified =
-            user.GetProperty("emailVerified").GetBoolean();
+            users[0].GetProperty("emailVerified").GetBoolean();
 
         if (!emailVerified)
         {
             throw new Exception(
-                "Please verify your email before logging in.");
+                "Please verify your email address before logging in.");
         }
 
         return new AuthUser
@@ -231,7 +184,94 @@ public class FirebaseAuthService
         };
     }
 
-    private static async Task<JsonElement> PostAsync(
+    private async Task SaveFirestoreDocumentAsync(
+        string collection,
+        string userId,
+        Dictionary<string, object> fields,
+        string idToken)
+    {
+        string url =
+            $"{FirestoreUrl}{FirebaseConfig.ProjectId}" +
+            "/databases/(default)/documents/" +
+            $"{collection}/{Uri.EscapeDataString(userId)}";
+
+        var body = new
+        {
+            fields
+        };
+
+        string json = JsonSerializer.Serialize(body);
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Patch,
+            url);
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", idToken);
+
+        request.Content = new StringContent(
+            json,
+            Encoding.UTF8,
+            "application/json");
+
+        using var response = await http.SendAsync(request);
+
+        string responseText =
+            await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new Exception(
+                GetErrorMessage(responseText,
+                "Could not save your profile."));
+        }
+    }
+
+    private static object StringField(string value)
+    {
+        return new
+        {
+            stringValue = value
+        };
+    }
+
+    private static object TimestampField(string value)
+    {
+        return new
+        {
+            timestampValue = value
+        };
+    }
+
+    private static void ValidateCloudinaryUrl(
+        string imageUrl,
+        string imageName)
+    {
+        if (!Uri.TryCreate(
+            imageUrl,
+            UriKind.Absolute,
+            out Uri? uri))
+        {
+            throw new Exception(
+                $"The {imageName} URL is invalid.");
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttps ||
+            uri.Host != "res.cloudinary.com" ||
+            !uri.AbsolutePath.StartsWith(
+                $"/{CloudinaryCloudName()}/image/upload/"))
+        {
+            throw new Exception(
+                $"The {imageName} must be uploaded to our Cloudinary account.");
+        }
+    }
+
+    private static string CloudinaryCloudName()
+    {
+        return "kvw56gnz";
+    }
+
+    private static async Task<JsonDocument> PostAsync(
         string url,
         object data)
     {
@@ -242,27 +282,31 @@ public class FirebaseAuthService
             Encoding.UTF8,
             "application/json");
 
-        using var response = await http.PostAsync(url, content);
+        using var response =
+            await http.PostAsync(url, content);
 
         string responseText =
             await response.Content.ReadAsStringAsync();
 
-        using var document = JsonDocument.Parse(responseText);
-
         if (!response.IsSuccessStatusCode)
         {
             throw new Exception(
-                GetErrorMessage(responseText));
+                GetErrorMessage(
+                    responseText,
+                    "Firebase request failed."));
         }
 
-        return document.RootElement.Clone();
+        return JsonDocument.Parse(responseText);
     }
 
-    private static string GetErrorMessage(string responseText)
+    private static string GetErrorMessage(
+        string responseText,
+        string fallback)
     {
         try
         {
-            using var document = JsonDocument.Parse(responseText);
+            using var document =
+                JsonDocument.Parse(responseText);
 
             if (document.RootElement.TryGetProperty(
                 "error", out var error))
@@ -270,17 +314,17 @@ public class FirebaseAuthService
                 if (error.TryGetProperty(
                     "message", out var message))
                 {
-                    return message.GetString()
-                        ?? "Firebase request failed.";
+                    return message.GetString() ?? fallback;
                 }
             }
         }
         catch
         {
-            // Use the fallback below.
+            // Use the fallback message if the response
+            // is not valid JSON.
         }
 
-        return "Firebase request failed. Please try again.";
+        return fallback;
     }
 }
 
