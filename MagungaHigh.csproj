@@ -20,7 +20,6 @@
 
   <ItemGroup>
     <MauiIcon Include="Resources/AppIcon/appicon.svg" />
-    <MauiImage Include="Resources/Images/login-background.png" />
   </ItemGroup>
 
 </Project>
