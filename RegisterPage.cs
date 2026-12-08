@@ -62,13 +62,10 @@ public class RegisterPage : ContentPage
         passwordEntry = CreateEntry("Password");
         passwordEntry.IsPassword = true;
 
-        confirmPasswordEntry =
-            CreateEntry("Confirm password");
-
+        confirmPasswordEntry = CreateEntry("Confirm password");
         confirmPasswordEntry.IsPassword = true;
 
-        institutionEntry =
-            CreateEntry("Institution name");
+        institutionEntry = CreateEntry("Institution name");
 
         institutionTypePicker = new Picker
         {
@@ -358,8 +355,9 @@ public class RegisterPage : ContentPage
         string institution =
             institutionEntry.Text?.Trim() ?? "";
 
+        // FIX: Handle the nullable date safely.
         DateTime dateOfBirth =
-            dateOfBirthPicker.Date;
+            dateOfBirthPicker.Date ?? DateTime.Today;
 
         if (string.IsNullOrWhiteSpace(realName) ||
             string.IsNullOrWhiteSpace(username) ||
