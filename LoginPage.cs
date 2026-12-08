@@ -1,3 +1,4 @@
+
 using Microsoft.Maui.Controls;
 
 namespace MagungaHigh;
@@ -10,6 +11,7 @@ public class LoginPage : ContentPage
     public LoginPage()
     {
         Title = "Login";
+        BackgroundColor = Color.FromArgb("#10182B");
 
         emailEntry = new Entry
         {
@@ -120,28 +122,31 @@ public class LoginPage : ContentPage
             }
         };
 
-        Content = new Grid
+        var backgroundImage = new Image
         {
-            Children =
-            {
-                new Image
-                {
-                    Source = "login_background.png",
-                    Aspect = Aspect.AspectFill
-                },
-
-                new BoxView
-                {
-                    Color = Color.FromArgb("#10182B"),
-                    Opacity = 0.62
-                },
-
-                new ScrollView
-                {
-                    Content = content
-                }
-            }
+            Source = "login_background.png",
+            Aspect = Aspect.AspectFill,
+            HorizontalOptions = LayoutOptions.Fill,
+            VerticalOptions = LayoutOptions.Fill
         };
+
+        var darkOverlay = new BoxView
+        {
+            Color = Color.FromArgb("#10182B"),
+            Opacity = 0.25
+        };
+
+        var grid = new Grid();
+
+        grid.Children.Add(backgroundImage);
+        grid.Children.Add(darkOverlay);
+
+        grid.Children.Add(new ScrollView
+        {
+            Content = content
+        });
+
+        Content = grid;
     }
 
     private async void OnLoginClicked(object? sender, EventArgs e)
