@@ -55,12 +55,25 @@ public class LoginPage : ContentPage
 
         createButton.Clicked += OnCreateAccountClicked;
 
+        // TEMPORARY BUTTON FOR DASHBOARD TESTING
+        var testDashboardButton = new Button
+        {
+            Text = "TEST DASHBOARD",
+            BackgroundColor = Color.FromArgb("#263650"),
+            TextColor = Colors.White,
+            BorderColor = Color.FromArgb("#D4AF37"),
+            BorderWidth = 1,
+            HeightRequest = 48,
+            CornerRadius = 12
+        };
+
+        testDashboardButton.Clicked += OnTestDashboardClicked;
+
         var content = new VerticalStackLayout
         {
             Padding = new Thickness(25, 40),
             Spacing = 20,
             VerticalOptions = LayoutOptions.Center,
-
             Children =
             {
                 new Label
@@ -100,7 +113,8 @@ public class LoginPage : ContentPage
                 emailEntry,
                 passwordEntry,
                 loginButton,
-                createButton
+                createButton,
+                testDashboardButton
             }
         };
 
@@ -139,5 +153,10 @@ public class LoginPage : ContentPage
     private async void OnCreateAccountClicked(object? sender, EventArgs e)
     {
         await Navigation.PushAsync(new RegisterPage());
+    }
+
+    private async void OnTestDashboardClicked(object? sender, EventArgs e)
+    {
+        await Navigation.PushAsync(new DashboardPage());
     }
 }
