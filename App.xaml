@@ -7,31 +7,14 @@
 
     <Application.Resources>
         <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
 
-            <Color x:Key="Primary">#D4AF37</Color>
-            <Color x:Key="BackgroundDark">#101114</Color>
-            <Color x:Key="SurfaceDark">#1C1E23</Color>
-            <Color x:Key="TextLight">#FFFFFF</Color>
-            <Color x:Key="TextMuted">#A5A5A5</Color>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
 
-            <Style TargetType="ContentPage">
-                <Setter Property="BackgroundColor"
-                        Value="{StaticResource BackgroundDark}" />
-            </Style>
+                <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
 
-            <Style TargetType="Label">
-                <Setter Property="TextColor"
-                        Value="{StaticResource TextLight}" />
-            </Style>
-
-            <Style TargetType="Button">
-                <Setter Property="BackgroundColor"
-                        Value="{StaticResource Primary}" />
-                <Setter Property="TextColor" Value="#101114" />
-                <Setter Property="CornerRadius" Value="12" />
-                <Setter Property="FontAttributes" Value="Bold" />
-            </Style>
-
+            </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>
+
 </Application>
