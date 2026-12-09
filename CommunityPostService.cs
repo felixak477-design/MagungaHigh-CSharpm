@@ -1,4 +1,3 @@
-
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +14,7 @@ public class CommunityPostService
     private static string DocumentsUrl =>
         $"https://firestore.googleapis.com/v1/projects/{FirebaseConfig.ProjectId}/databases/(default)/documents";
 
+    // PUBLISH A POST
     public async Task<string> PublishPostAsync(
         string message,
         string link,
@@ -31,22 +31,14 @@ public class CommunityPostService
                 "Your login session has expired. Please log in again.");
         }
 
-        if (attachmentUrls.Count != attachmentNames.Count)
+        if (attachmentUrls.Count != attachmentNames.Count ||
+            attachmentUrls.Count > 10)
         {
-            throw new Exception(
-                "The attachment information is incomplete.");
+            throw new Exception("Invalid attachment information.");
         }
 
-        if (attachmentUrls.Count > 10)
-        {
-            throw new Exception(
-                "You can upload a maximum of 10 attachments.");
-        }
-
-        // Read the public profile of the logged-in member.
         JsonObject profile = await GetPublicProfileAsync(
-            userId,
-            idToken);
+            userId, idToken);
 
         string nickname = GetStringField(profile, "nickname");
         string institutionName = GetStringField(
@@ -55,18 +47,16 @@ public class CommunityPostService
         string institutionType = GetStringField(
             profile, "institutionType");
 
-        string photoUrl = GetStringField(
-            profile, "photoURL");
+        string photoUrl = GetStringField(profile, "photoURL");
 
         if (string.IsNullOrWhiteSpace(nickname) ||
             string.IsNullOrWhiteSpace(institutionName) ||
             string.IsNullOrWhiteSpace(institutionType))
         {
             throw new Exception(
-                "Your public profile is incomplete. Please update your profile first.");
+                "Your public profile is incomplete. Please update it first.");
         }
 
-        // Prepare the Firestore document.
         JsonObject fields = new()
         {
             ["authorId"] = StringField(userId),
@@ -79,8 +69,7 @@ public class CommunityPostService
             ["attachmentNames"] = StringArrayField(attachmentNames),
             ["createdAt"] = new JsonObject
             {
-                ["timestampValue"] =
-                    DateTime.UtcNow.ToString("O")
+                ["timestampValue"] = DateTime.UtcNow.ToString("O")
             },
             ["likesCount"] = new JsonObject
             {
@@ -102,18 +91,15 @@ public class CommunityPostService
             ["fields"] = fields
         };
 
-        string json = document.ToJsonString();
-
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
             $"{DocumentsUrl}/communityPosts");
 
         request.Headers.Authorization =
-            new AuthenticationHeaderValue(
-                "Bearer", idToken);
+            new AuthenticationHeaderValue("Bearer", idToken);
 
         request.Content = new StringContent(
-            json,
+            document.ToJsonString(),
             Encoding.UTF8,
             "application/json");
 
@@ -124,8 +110,7 @@ public class CommunityPostService
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new Exception(
-                GetFirebaseError(responseText));
+            throw new Exception(GetFirebaseError(responseText));
         }
 
         using var result = JsonDocument.Parse(responseText);
@@ -134,7 +119,7 @@ public class CommunityPostService
             "name", out var nameElement))
         {
             throw new Exception(
-                "The post was saved, but its document ID was not returned.");
+                "The post was saved, but its ID was not returned.");
         }
 
         string? fullName = nameElement.GetString();
@@ -142,6 +127,102 @@ public class CommunityPostService
         return fullName?.Split('/').Last() ?? "";
     }
 
+    // GET THE LATEST 30 POSTS
+    public async Task<List<CommunityPostItem>> GetLatestPostsAsync()
+    {
+        string? idToken = await session.GetValidIdTokenAsync();
+
+        if (string.IsNullOrWhiteSpace(idToken))
+        {
+            throw new Exception(
+                "Your login session has expired. Please log in again.");
+        }
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{DocumentsUrl}/communityPosts?pageSize=30");
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", idToken);
+
+        using var response = await http.SendAsync(request);
+
+        string responseText =
+            await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new Exception(GetFirebaseError(responseText));
+        }
+
+        using var result = JsonDocument.Parse(responseText);
+
+        List<CommunityPostItem> posts = new();
+
+        if (!result.RootElement.TryGetProperty(
+            "documents", out var documents) ||
+            documents.ValueKind != JsonValueKind.Array)
+        {
+            return posts;
+        }
+
+        foreach (JsonElement document in documents.EnumerateArray())
+        {
+            if (!document.TryGetProperty(
+                "fields", out var fields))
+            {
+                continue;
+            }
+
+            string documentName = "";
+
+            if (document.TryGetProperty("name", out var name))
+            {
+                documentName = name.GetString() ?? "";
+            }
+
+            string postId = documentName.Split('/').Last();
+
+            string timestamp = GetTimestampField(
+                fields, "createdAt");
+
+            DateTimeOffset createdAt =
+                DateTimeOffset.TryParse(
+                    timestamp, out var parsedDate)
+                    ? parsedDate
+                    : DateTimeOffset.MinValue;
+
+            posts.Add(new CommunityPostItem
+            {
+                PostId = postId,
+                AuthorId = GetStringField(fields, "authorId"),
+                Nickname = GetStringField(fields, "nickname"),
+                InstitutionName = GetStringField(
+                    fields, "institutionName"),
+                InstitutionType = GetStringField(
+                    fields, "institutionType"),
+                AuthorPhotoURL = GetStringField(
+                    fields, "authorPhotoURL"),
+                Text = GetStringField(fields, "text"),
+                Link = GetStringField(fields, "link"),
+                AttachmentUrls = GetStringArrayField(
+                    fields, "attachmentUrls"),
+                AttachmentNames = GetStringArrayField(
+                    fields, "attachmentNames"),
+                CreatedAt = createdAt,
+                LikesCount = GetIntegerField(
+                    fields, "likesCount"),
+                CommentsCount = GetIntegerField(
+                    fields, "commentsCount")
+            });
+        }
+
+        return posts
+            .OrderByDescending(p => p.CreatedAt)
+            .ToList();
+    }
+
+    // READ A MEMBER'S PUBLIC PROFILE
     private async Task<JsonObject> GetPublicProfileAsync(
         string userId,
         string idToken)
@@ -151,8 +232,7 @@ public class CommunityPostService
             $"{DocumentsUrl}/publicProfiles/{Uri.EscapeDataString(userId)}");
 
         request.Headers.Authorization =
-            new AuthenticationHeaderValue(
-                "Bearer", idToken);
+            new AuthenticationHeaderValue("Bearer", idToken);
 
         using var response = await http.SendAsync(request);
 
@@ -161,9 +241,7 @@ public class CommunityPostService
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new Exception(
-                "Could not load your public profile. " +
-                GetFirebaseError(responseText));
+            throw new Exception(GetFirebaseError(responseText));
         }
 
         JsonObject? root =
@@ -219,6 +297,72 @@ public class CommunityPostService
             ?? "";
     }
 
+    private static string GetStringField(
+        JsonElement fields,
+        string fieldName)
+    {
+        if (fields.TryGetProperty(fieldName, out var field) &&
+            field.TryGetProperty("stringValue", out var value))
+        {
+            return value.GetString() ?? "";
+        }
+
+        return "";
+    }
+
+    private static List<string> GetStringArrayField(
+        JsonElement fields,
+        string fieldName)
+    {
+        List<string> values = new();
+
+        if (!fields.TryGetProperty(fieldName, out var field) ||
+            !field.TryGetProperty("arrayValue", out var array) ||
+            !array.TryGetProperty("values", out var items) ||
+            items.ValueKind != JsonValueKind.Array)
+        {
+            return values;
+        }
+
+        foreach (var item in items.EnumerateArray())
+        {
+            if (item.TryGetProperty(
+                "stringValue", out var value))
+            {
+                values.Add(value.GetString() ?? "");
+            }
+        }
+
+        return values;
+    }
+
+    private static string GetTimestampField(
+        JsonElement fields,
+        string fieldName)
+    {
+        if (fields.TryGetProperty(fieldName, out var field) &&
+            field.TryGetProperty("timestampValue", out var value))
+        {
+            return value.GetString() ?? "";
+        }
+
+        return "";
+    }
+
+    private static int GetIntegerField(
+        JsonElement fields,
+        string fieldName)
+    {
+        if (fields.TryGetProperty(fieldName, out var field) &&
+            field.TryGetProperty("integerValue", out var value) &&
+            int.TryParse(value.GetString(), out int number))
+        {
+            return number;
+        }
+
+        return 0;
+    }
+
     private static string GetFirebaseError(string responseText)
     {
         try
@@ -227,21 +371,39 @@ public class CommunityPostService
                 JsonDocument.Parse(responseText);
 
             if (document.RootElement.TryGetProperty(
-                "error", out var error))
-            {
-                if (error.TryGetProperty(
+                "error", out var error) &&
+                error.TryGetProperty(
                     "message", out var message))
-                {
-                    return message.GetString()
-                        ?? "An unknown Firebase error occurred.";
-                }
+            {
+                return message.GetString()
+                    ?? "An unknown Firebase error occurred.";
             }
         }
         catch
         {
-            // Use the general error below if the response isn't JSON.
+            // Use the general error below.
         }
 
         return "An unexpected database error occurred.";
     }
+}
+
+public class CommunityPostItem
+{
+    public string PostId { get; set; } = "";
+    public string AuthorId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string InstitutionName { get; set; } = "";
+    public string InstitutionType { get; set; } = "";
+    public string AuthorPhotoURL { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Link { get; set; } = "";
+
+    public List<string> AttachmentUrls { get; set; } = new();
+    public List<string> AttachmentNames { get; set; } = new();
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public int LikesCount { get; set; }
+    public int CommentsCount { get; set; }
 }
