@@ -1,4 +1,3 @@
-
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.ApplicationModel;
 using System;
@@ -47,12 +46,9 @@ public class DashboardPage : ContentPage
                 EndPoint = new Point(1, 1),
                 GradientStops =
                 {
-                    new GradientStop(
-                        Color.FromArgb("#8B5CF6"), 0.0f),
-                    new GradientStop(
-                        Color.FromArgb("#EC4899"), 0.5f),
-                    new GradientStop(
-                        Color.FromArgb("#D4AF37"), 1.0f)
+                    new GradientStop(Color.FromArgb("#8B5CF6"), 0.0f),
+                    new GradientStop(Color.FromArgb("#EC4899"), 0.5f),
+                    new GradientStop(Color.FromArgb("#D4AF37"), 1.0f)
                 }
             },
             CornerRadius = 28,
@@ -61,8 +57,7 @@ public class DashboardPage : ContentPage
             Padding = 0,
             Shadow = new Shadow
             {
-                Brush = new SolidColorBrush(
-                    Color.FromArgb("#C084FC")),
+                Brush = new SolidColorBrush(Color.FromArgb("#C084FC")),
                 Offset = new Point(0, 0),
                 Radius = 15,
                 Opacity = 0.85f
@@ -77,9 +72,7 @@ public class DashboardPage : ContentPage
             plusMenu.IsVisible = !plusMenu.IsVisible;
 
             if (plusMenu.IsVisible)
-            {
                 await plusMenu.FadeTo(1, 180);
-            }
         };
 
         var mainLayout = new Grid
@@ -123,8 +116,6 @@ public class DashboardPage : ContentPage
         animatePlus = false;
         base.OnDisappearing();
     }
-
-    // TOP HEADER: ZENOVA + GLOWING PLUS
 
     private View BuildHeader()
     {
@@ -175,7 +166,6 @@ public class DashboardPage : ContentPage
         };
 
         header.Add(brand);
-
         header.Add(profileButton);
         Grid.SetColumn(profileButton, 1);
 
@@ -189,8 +179,6 @@ public class DashboardPage : ContentPage
             }
         };
     }
-
-    // GLOWING PLUS ANIMATION
 
     private async Task AnimatePlusButtonAsync()
     {
@@ -207,8 +195,6 @@ public class DashboardPage : ContentPage
             }
         }
     }
-
-    // CUSTOM PLUS MENU
 
     private VerticalStackLayout BuildPlusMenu()
     {
@@ -231,40 +217,27 @@ public class DashboardPage : ContentPage
 
         AddMenuOption(menu, "＋  Add Post", async () =>
         {
-            await Navigation.PushAsync(
-                new CommunityPostPage());
+            await Navigation.PushAsync(new CommunityPostPage());
         });
 
         AddMenuOption(menu, "▶  Reels", async () =>
         {
-            await DisplayAlert(
-                "Reels",
-                "The Reels screen will be added next.",
-                "OK");
+            await DisplayAlert("Reels", "The Reels screen will be added next.", "OK");
         });
 
         AddMenuOption(menu, "▤  Documents", async () =>
         {
-            await DisplayAlert(
-                "Documents",
-                "The Documents screen will be added next.",
-                "OK");
+            await DisplayAlert("Documents", "The Documents screen will be added next.", "OK");
         });
 
         AddMenuOption(menu, "☷  Forum", async () =>
         {
-            await DisplayAlert(
-                "Forum",
-                "The Forum screen will be added next.",
-                "OK");
+            await DisplayAlert("Forum", "The Forum screen will be added next.", "OK");
         });
 
         AddMenuOption(menu, "✎  Note", async () =>
         {
-            await DisplayAlert(
-                "Notes",
-                "The Notes screen with selectable backgrounds will be added next.",
-                "OK");
+            await DisplayAlert("Notes", "The Notes screen with selectable backgrounds will be added next.", "OK");
         });
 
         return menu;
@@ -296,8 +269,6 @@ public class DashboardPage : ContentPage
         menu.Children.Add(button);
     }
 
-    // TOP NAVIGATION
-
     private View BuildTopNavigation()
     {
         var navigation = new Grid
@@ -316,20 +287,12 @@ public class DashboardPage : ContentPage
 
         string[] names =
         {
-            "Home",
-            "Discover",
-            "Messages",
-            "Alerts",
-            "Profile"
+            "Home", "Discover", "Messages", "Alerts", "Profile"
         };
 
         string[] icons =
         {
-            "⌂",
-            "◎",
-            "✉",
-            "♢",
-            "●"
+            "⌂", "◎", "✉", "♢", "●"
         };
 
         for (int i = 0; i < names.Length; i++)
@@ -360,11 +323,7 @@ public class DashboardPage : ContentPage
                 Padding = new Thickness(0, 3),
                 HorizontalOptions = LayoutOptions.Fill,
                 VerticalOptions = LayoutOptions.Fill,
-                Children =
-                {
-                    icon,
-                    name
-                }
+                Children = { icon, name }
             };
 
             var tap = new TapGestureRecognizer();
@@ -392,28 +351,22 @@ public class DashboardPage : ContentPage
                 break;
 
             case "Discover":
-                await Navigation.PushAsync(
-                    new CommunityPage());
+                await Navigation.PushAsync(new CommunityPage());
                 break;
 
             case "Messages":
-                await Navigation.PushAsync(
-                    new MessagesPage());
+                await Navigation.PushAsync(new MessagesPage());
                 break;
 
             case "Alerts":
-                await Navigation.PushAsync(
-                    new NotificationsPage());
+                await Navigation.PushAsync(new NotificationsPage());
                 break;
 
             case "Profile":
-                await Navigation.PushAsync(
-                    new ProfilePage());
+                await Navigation.PushAsync(new ProfilePage());
                 break;
         }
     }
-
-    // HOME FEED
 
     private View BuildHomeContent()
     {
@@ -451,10 +404,7 @@ public class DashboardPage : ContentPage
 
         feed.Children.Add(postsContainer);
 
-        return new ScrollView
-        {
-            Content = feed
-        };
+        return new ScrollView { Content = feed };
     }
 
     private View BuildLearningCentre()
@@ -508,15 +458,12 @@ public class DashboardPage : ContentPage
         };
     }
 
-    // LOAD REAL FIRESTORE POSTS
-
     private async Task LoadHomePostsAsync()
     {
         if (isLoading)
             return;
 
         isLoading = true;
-
         postsContainer.Children.Clear();
 
         postsContainer.Children.Add(new ActivityIndicator
@@ -556,8 +503,7 @@ public class DashboardPage : ContentPage
 
             foreach (CommunityPostItem post in posts)
             {
-                postsContainer.Children.Add(
-                    BuildPost(post));
+                postsContainer.Children.Add(BuildPost(post));
             }
         }
         catch (Exception ex)
@@ -598,8 +544,6 @@ public class DashboardPage : ContentPage
         }
     }
 
-    // BUILD EACH REAL POST
-
     private View BuildPost(CommunityPostItem post)
     {
         var authorDetails = new VerticalStackLayout
@@ -617,11 +561,9 @@ public class DashboardPage : ContentPage
                     FontSize = 15,
                     FontAttributes = FontAttributes.Bold
                 },
-
                 new Label
                 {
-                    Text = post.InstitutionName +
-                           " · " + FormatTime(post.CreatedAt),
+                    Text = post.InstitutionName + " · " + FormatTime(post.CreatedAt),
                     TextColor = muted,
                     FontSize = 11
                 }
@@ -631,10 +573,7 @@ public class DashboardPage : ContentPage
         View avatar;
 
         if (!string.IsNullOrWhiteSpace(post.AuthorPhotoURL) &&
-            Uri.TryCreate(
-                post.AuthorPhotoURL,
-                UriKind.Absolute,
-                out Uri? photoUri))
+            Uri.TryCreate(post.AuthorPhotoURL, UriKind.Absolute, out Uri? photoUri))
         {
             avatar = new Image
             {
@@ -665,11 +604,7 @@ public class DashboardPage : ContentPage
         var postHeader = new HorizontalStackLayout
         {
             Spacing = 10,
-            Children =
-            {
-                avatar,
-                authorDetails
-            }
+            Children = { avatar, authorDetails }
         };
 
         var postContent = new VerticalStackLayout
@@ -689,32 +624,23 @@ public class DashboardPage : ContentPage
             });
         }
 
-        // INLINE IMAGE AND DOCUMENT PREVIEWS
-
         for (int i = 0; i < post.AttachmentUrls.Count; i++)
         {
             string url = post.AttachmentUrls[i];
 
-            string fileName =
-                i < post.AttachmentNames.Count
-                    ? post.AttachmentNames[i]
-                    : "Attachment";
+            string fileName = i < post.AttachmentNames.Count
+                ? post.AttachmentNames[i]
+                : "Attachment";
 
-            string extension =
-                Path.GetExtension(fileName).ToLowerInvariant();
+            string extension = Path.GetExtension(fileName).ToLowerInvariant();
 
             bool isImage = new[]
             {
                 ".jpg", ".jpeg", ".png", ".webp"
             }.Contains(extension);
 
-            if (!Uri.TryCreate(
-                url,
-                UriKind.Absolute,
-                out Uri? attachmentUri))
-            {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? attachmentUri))
                 continue;
-            }
 
             if (isImage)
             {
@@ -732,12 +658,10 @@ public class DashboardPage : ContentPage
 
                 tap.Tapped += async (s, e) =>
                 {
-                    await Navigation.PushModalAsync(
-                        new PhotoViewerPage(imageUri));
+                    await Navigation.PushModalAsync(new PhotoViewerPage(imageUri));
                 };
 
                 image.GestureRecognizers.Add(tap);
-
                 postContent.Children.Add(image);
             }
             else
@@ -756,15 +680,11 @@ public class DashboardPage : ContentPage
                 {
                     try
                     {
-                        await Launcher.Default.OpenAsync(
-                            documentUri);
+                        await Launcher.Default.OpenAsync(documentUri);
                     }
                     catch
                     {
-                        await DisplayAlert(
-                            "Document",
-                            "Could not open this document.",
-                            "OK");
+                        await DisplayAlert("Document", "Could not open this document.", "OK");
                     }
                 };
 
@@ -772,13 +692,8 @@ public class DashboardPage : ContentPage
             }
         }
 
-        // SHARED WEBSITE LINK
-
         if (!string.IsNullOrWhiteSpace(post.Link) &&
-            Uri.TryCreate(
-                post.Link,
-                UriKind.Absolute,
-                out Uri? websiteUri))
+            Uri.TryCreate(post.Link, UriKind.Absolute, out Uri? websiteUri))
         {
             Uri linkUri = websiteUri;
 
@@ -798,60 +713,129 @@ public class DashboardPage : ContentPage
                 }
                 catch
                 {
-                    await DisplayAlert(
-                        "Link",
-                        "Could not open this link.",
-                        "OK");
+                    await DisplayAlert("Link", "Could not open this link.", "OK");
                 }
             };
 
             postContent.Children.Add(linkButton);
         }
 
+        // LIVE STATISTICS
+        var likesLabel = new Label
+        {
+            Text = "Loading likes...",
+            TextColor = muted,
+            FontSize = 12
+        };
+
+        var commentsLabel = new Label
+        {
+            Text = "Loading comments...",
+            TextColor = muted,
+            FontSize = 12
+        };
+
         var statistics = new HorizontalStackLayout
         {
             Spacing = 15,
-            Children =
-            {
-                new Label
-                {
-                    Text = post.LikesCount + " likes",
-                    TextColor = muted,
-                    FontSize = 12
-                },
+            Children = { likesLabel, commentsLabel }
+        };
 
-                new Label
-                {
-                    Text = post.CommentsCount + " comments",
-                    TextColor = muted,
-                    FontSize = 12
-                }
+        // LIKE BUTTON
+        var likeButton = new Button
+        {
+            Text = "♡ Like",
+            TextColor = gold,
+            BackgroundColor = Colors.Transparent,
+            FontSize = 13,
+            Padding = new Thickness(5, 4),
+            CornerRadius = 8
+        };
+
+        // COMMENT BUTTON
+        var commentButton = new Button
+        {
+            Text = "Comment",
+            TextColor = Colors.White,
+            BackgroundColor = Colors.Transparent,
+            FontSize = 13,
+            Padding = new Thickness(5, 4),
+            CornerRadius = 8
+        };
+
+        var shareLabel = new Label
+        {
+            Text = "Share",
+            TextColor = Colors.White,
+            FontSize = 13,
+            VerticalTextAlignment = TextAlignment.Center
+        };
+
+        likeButton.Clicked += async (s, e) =>
+        {
+            if (likeButton.IsEnabled == false)
+                return;
+
+            likeButton.IsEnabled = false;
+
+            try
+            {
+                await postService.ToggleLikeAsync(post.PostId);
+
+                await RefreshPostActivityAsync(
+                    post.PostId,
+                    likesLabel,
+                    commentsLabel,
+                    likeButton);
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert(
+                    "Like",
+                    "Could not update your like.\n" + ex.Message,
+                    "OK");
+            }
+            finally
+            {
+                likeButton.IsEnabled = true;
+            }
+        };
+
+        commentButton.Clicked += async (s, e) =>
+        {
+            commentButton.IsEnabled = false;
+
+            try
+            {
+                await Navigation.PushAsync(new CommunityCommentsPage(post));
+
+                await RefreshPostActivityAsync(
+                    post.PostId,
+                    likesLabel,
+                    commentsLabel,
+                    likeButton);
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert(
+                    "Comments",
+                    "Could not open comments.\n" + ex.Message,
+                    "OK");
+            }
+            finally
+            {
+                commentButton.IsEnabled = true;
             }
         };
 
         var actions = new HorizontalStackLayout
         {
-            Spacing = 20,
+            Spacing = 12,
             Children =
             {
-                new Label
-                {
-                    Text = "♡ Like",
-                    TextColor = gold,
-                    FontSize = 13
-                },
-                new Label
-                {
-                    Text = "Comment",
-                    TextColor = Colors.White,
-                    FontSize = 13
-                },
-                new Label
-                {
-                    Text = "Share",
-                    TextColor = Colors.White,
-                    FontSize = 13
-                }
+                likeButton,
+                commentButton,
+                shareLabel
             }
         };
 
@@ -873,7 +857,7 @@ public class DashboardPage : ContentPage
             }
         };
 
-        return new Frame
+        var card = new Frame
         {
             BackgroundColor = cardColor,
             BorderColor = Color.FromArgb("#344158"),
@@ -883,6 +867,45 @@ public class DashboardPage : ContentPage
             Margin = new Thickness(0, 4),
             Content = postCard
         };
+
+        // Load the real Firestore counts and the user's like state.
+        _ = RefreshPostActivityAsync(
+            post.PostId,
+            likesLabel,
+            commentsLabel,
+            likeButton);
+
+        return card;
+    }
+
+    private async Task RefreshPostActivityAsync(
+        string postId,
+        Label likesLabel,
+        Label commentsLabel,
+        Button likeButton)
+    {
+        try
+        {
+            var activity = await postService.GetPostActivityAsync(postId);
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                likesLabel.Text = activity.Likes + " likes";
+                commentsLabel.Text = activity.Comments + " comments";
+                likeButton.Text = activity.IsLiked ? "♥ Liked" : "♡ Like";
+                likeButton.TextColor = activity.IsLiked
+                    ? Color.FromArgb("#FF6B8A")
+                    : gold;
+            });
+        }
+        catch
+        {
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                likesLabel.Text = "Likes unavailable";
+                commentsLabel.Text = "Comments unavailable";
+            });
+        }
     }
 
     private string FormatTime(DateTimeOffset date)
@@ -907,8 +930,6 @@ public class DashboardPage : ContentPage
 
         return date.ToLocalTime().ToString("dd MMM yyyy");
     }
-
-    // FULL-SCREEN PHOTO VIEWER
 
     private class PhotoViewerPage : ContentPage
     {
