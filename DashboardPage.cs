@@ -1,3 +1,4 @@
+
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.ApplicationModel;
 using System;
@@ -20,6 +21,10 @@ public class DashboardPage : ContentPage
     private readonly VerticalStackLayout postsContainer;
     private readonly Button plusButton;
     private readonly VerticalStackLayout plusMenu;
+
+    private ScrollView? homeScrollView;
+    private double savedScrollY;
+    private bool preserveFeedPosition;
 
     private bool isLoading;
     private bool animatePlus;
@@ -108,7 +113,24 @@ public class DashboardPage : ContentPage
         animatePlus = true;
         _ = AnimatePlusButtonAsync();
 
-        await LoadHomePostsAsync();
+        if (preserveFeedPosition)
+        {
+            preserveFeedPosition = false;
+
+            if (homeScrollView != null)
+            {
+                await Task.Delay(120);
+
+                await homeScrollView.ScrollToAsync(
+                    0,
+                    savedScrollY,
+                    false);
+            }
+        }
+        else
+        {
+            await LoadHomePostsAsync();
+        }
     }
 
     protected override void OnDisappearing()
@@ -404,7 +426,12 @@ public class DashboardPage : ContentPage
 
         feed.Children.Add(postsContainer);
 
-        return new ScrollView { Content = feed };
+        homeScrollView = new ScrollView
+        {
+            Content = feed
+        };
+
+        return homeScrollView;
     }
 
     private View BuildLearningCentre()
@@ -649,16 +676,22 @@ public class DashboardPage : ContentPage
                 var image = new Image
                 {
                     Source = ImageSource.FromUri(imageUri),
-                    Aspect = Aspect.AspectFit,
-                    HorizontalOptions = LayoutOptions.Fill,
-                    HeightRequest = 270
+                    Aspect = Aspect.AspectFill,
+                    HorizontalOptions = LayoutOptions.FillAndExpand,
+                    HeightRequest = 320
                 };
 
                 var tap = new TapGestureRecognizer();
 
                 tap.Tapped += async (s, e) =>
                 {
-                    await Navigation.PushModalAsync(new PhotoViewerPage(imageUri));
+                    if (homeScrollView != null)
+                        savedScrollY = homeScrollView.ScrollY;
+
+                    preserveFeedPosition = true;
+
+                    await Navigation.PushModalAsync(
+                        new PhotoViewerPage(imageUri));
                 };
 
                 image.GestureRecognizers.Add(tap);
@@ -720,7 +753,6 @@ public class DashboardPage : ContentPage
             postContent.Children.Add(linkButton);
         }
 
-        // LIVE STATISTICS
         var likesLabel = new Label
         {
             Text = "Loading likes...",
@@ -741,7 +773,6 @@ public class DashboardPage : ContentPage
             Children = { likesLabel, commentsLabel }
         };
 
-        // LIKE BUTTON
         var likeButton = new Button
         {
             Text = "♡ Like",
@@ -752,7 +783,6 @@ public class DashboardPage : ContentPage
             CornerRadius = 8
         };
 
-        // COMMENT BUTTON
         var commentButton = new Button
         {
             Text = "Comment",
@@ -773,20 +803,27 @@ public class DashboardPage : ContentPage
 
         likeButton.Clicked += async (s, e) =>
         {
-            if (likeButton.IsEnabled == false)
+            if (!likeButton.IsEnabled)
                 return;
 
             likeButton.IsEnabled = false;
 
             try
             {
-                await postService.ToggleLikeAsync(post.PostId);
+                bool liked = await postService.ToggleLikeAsync(post.PostId);
 
                 await RefreshPostActivityAsync(
                     post.PostId,
                     likesLabel,
                     commentsLabel,
                     likeButton);
+
+                await DisplayAlert(
+                    "Like",
+                    liked
+                        ? "You liked this post."
+                        : "You removed your like.",
+                    "OK");
             }
             catch (Exception ex)
             {
@@ -807,7 +844,8 @@ public class DashboardPage : ContentPage
 
             try
             {
-                await Navigation.PushAsync(new CommunityCommentsPage(post));
+                await Navigation.PushAsync(
+                    new CommunityCommentsPage(post));
 
                 await RefreshPostActivityAsync(
                     post.PostId,
@@ -860,15 +898,14 @@ public class DashboardPage : ContentPage
         var card = new Frame
         {
             BackgroundColor = cardColor,
-            BorderColor = Color.FromArgb("#344158"),
-            CornerRadius = 12,
+            BorderColor = Colors.Transparent,
+            CornerRadius = 0,
             Padding = 0,
             HasShadow = false,
             Margin = new Thickness(0, 4),
             Content = postCard
         };
 
-        // Load the real Firestore counts and the user's like state.
         _ = RefreshPostActivityAsync(
             post.PostId,
             likesLabel,
@@ -886,25 +923,33 @@ public class DashboardPage : ContentPage
     {
         try
         {
-            var activity = await postService.GetPostActivityAsync(postId);
+            var activity =
+                await postService.GetPostActivityAsync(postId);
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 likesLabel.Text = activity.Likes + " likes";
                 commentsLabel.Text = activity.Comments + " comments";
-                likeButton.Text = activity.IsLiked ? "♥ Liked" : "♡ Like";
+
+                likeButton.Text = activity.IsLiked
+                    ? "♥ Liked"
+                    : "♡ Like";
+
                 likeButton.TextColor = activity.IsLiked
                     ? Color.FromArgb("#FF6B8A")
                     : gold;
             });
         }
-        catch
+        catch (Exception ex)
         {
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                likesLabel.Text = "Likes unavailable";
-                commentsLabel.Text = "Comments unavailable";
+                likesLabel.Text = "Likes could not load";
+                commentsLabel.Text = "Comments could not load";
             });
+
+            System.Diagnostics.Debug.WriteLine(
+                "Post activity error: " + ex);
         }
     }
 
