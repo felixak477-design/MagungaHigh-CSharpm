@@ -1,3 +1,4 @@
+
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Storage;
 using System.IO;
@@ -15,6 +16,11 @@ public class CommunityPostPage : ContentPage
     private readonly VerticalStackLayout attachmentList;
 
     private readonly List<Attachment> attachments = new();
+
+    private readonly CommunityUploadService uploadService = new();
+    private readonly CommunityPostService postService = new();
+
+    private Button publishButton = null!;
 
     private const long MaxFileSize = 10 * 1024 * 1024;
 
@@ -61,7 +67,7 @@ public class CommunityPostPage : ContentPage
 
         documentButton.Clicked += AddDocuments;
 
-        var publishButton = MakeButton(
+        publishButton = MakeButton(
             "PUBLISH POST",
             gold,
             Colors.Black);
@@ -158,10 +164,7 @@ public class CommunityPostPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(
-                "Photo Error",
-                ex.Message,
-                "OK");
+            await DisplayAlert("Photo Error", ex.Message, "OK");
         }
     }
 
@@ -185,10 +188,7 @@ public class CommunityPostPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(
-                "File Error",
-                ex.Message,
-                "OK");
+            await DisplayAlert("File Error", ex.Message, "OK");
         }
     }
 
@@ -226,34 +226,34 @@ public class CommunityPostPage : ContentPage
         }
 
         using var input = await file.OpenReadAsync();
-
         using var memory = new MemoryStream();
 
         await input.CopyToAsync(memory);
 
-        if (memory.Length > MaxFileSize)
+        if (memory.Length == 0 || memory.Length > MaxFileSize)
         {
             await DisplayAlert(
-                "File Too Large",
-                "Each file must be 10 MB or smaller.",
+                "File Size Error",
+                "Each attachment must be larger than 0 bytes and no bigger than 10 MB.",
                 "OK");
 
             return;
         }
 
-        byte[] data = memory.ToArray();
+        string actualExtension = Path.GetExtension(file.FileName)
+            .ToLowerInvariant();
 
         bool isImage = new[]
         {
             ".jpg", ".jpeg", ".png", ".webp"
-        }.Contains(extension);
+        }.Contains(actualExtension);
 
         attachments.Add(new Attachment
         {
             Name = file.FileName,
-            Data = data,
+            Data = memory.ToArray(),
             IsImage = isImage,
-            Extension = extension
+            Extension = actualExtension
         });
 
         RefreshAttachments();
@@ -286,8 +286,7 @@ public class CommunityPostPage : ContentPage
             {
                 container.Children.Add(new Label
                 {
-                    Text = GetFileIcon(item.Extension)
-                           + "  " + item.Name,
+                    Text = GetFileIcon(item.Extension) + "  " + item.Name,
                     TextColor = Colors.White,
                     FontAttributes = FontAttributes.Bold,
                     FontSize = 14
@@ -309,7 +308,6 @@ public class CommunityPostPage : ContentPage
             };
 
             container.Children.Add(removeButton);
-
             attachmentList.Children.Add(container);
         }
     }
@@ -350,10 +348,7 @@ public class CommunityPostPage : ContentPage
 
         if (!string.IsNullOrWhiteSpace(link))
         {
-            if (!Uri.TryCreate(
-                link,
-                UriKind.Absolute,
-                out Uri? uri)
+            if (!Uri.TryCreate(link, UriKind.Absolute, out Uri? uri)
                 || (uri.Scheme != Uri.UriSchemeHttps
                     && uri.Scheme != Uri.UriSchemeHttp))
             {
@@ -366,10 +361,58 @@ public class CommunityPostPage : ContentPage
             }
         }
 
-        await DisplayAlert(
-            "Post Ready",
-            "Your post and attachments are ready for the secure upload and database integration.",
-            "OK");
+        publishButton.IsEnabled = false;
+        publishButton.Text = "UPLOADING...";
+
+        try
+        {
+            List<string> attachmentUrls = new();
+            List<string> attachmentNames = new();
+
+            for (int i = 0; i < attachments.Count; i++)
+            {
+                var item = attachments[i];
+
+                publishButton.Text =
+                    $"UPLOADING {i + 1}/{attachments.Count}...";
+
+                string uploadedUrl =
+                    await uploadService.UploadAttachmentAsync(
+                        item.Data,
+                        item.Name,
+                        item.IsImage);
+
+                attachmentUrls.Add(uploadedUrl);
+                attachmentNames.Add(item.Name);
+            }
+
+            publishButton.Text = "SAVING POST...";
+
+            string postId = await postService.PublishPostAsync(
+                message,
+                link,
+                attachmentUrls,
+                attachmentNames);
+
+            await DisplayAlert(
+                "Post Published",
+                "Your post has been successfully published.",
+                "OK");
+
+            await Navigation.PopAsync();
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert(
+                "Publishing Failed",
+                ex.Message,
+                "OK");
+        }
+        finally
+        {
+            publishButton.IsEnabled = true;
+            publishButton.Text = "PUBLISH POST";
+        }
     }
 
     private class Attachment
