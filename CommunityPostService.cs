@@ -1,4 +1,3 @@
-
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -10,13 +9,10 @@ namespace MagungaHigh;
 public class CommunityPostService
 {
     private static readonly HttpClient http = new();
-
     private static readonly SemaphoreSlim cacheLock = new(1, 1);
 
     private static List<CommunityPostItem> cachedPosts = new();
-
     private static string cachedUserId = "";
-
     private static DateTime cacheTime = DateTime.MinValue;
 
     private static readonly TimeSpan CacheDuration =
@@ -27,6 +23,47 @@ public class CommunityPostService
     private static string DocumentsUrl =>
         $"https://firestore.googleapis.com/v1/projects/{FirebaseConfig.ProjectId}/databases/(default)/documents";
 
+    // SESSION
+
+    private async Task<(string Token, string UserId)> GetSessionAsync()
+    {
+        string? token = await session.GetValidIdTokenAsync();
+        string? userId = await session.GetUserIdAsync();
+
+        if (string.IsNullOrWhiteSpace(token) ||
+            string.IsNullOrWhiteSpace(userId))
+        {
+            throw new Exception(
+                "Your login session has expired. Please log in again.");
+        }
+
+        return (token, userId);
+    }
+
+    private static HttpRequestMessage CreateRequest(
+        HttpMethod method,
+        string url,
+        string token)
+    {
+        var request = new HttpRequestMessage(method, url);
+
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        return request;
+    }
+
+    private static StringContent JsonContent(JsonObject document)
+    {
+        return new StringContent(
+            document.ToJsonString(),
+            Encoding.UTF8,
+            "application/json");
+    }
+
+    private static string PostPath(string postId) =>
+        $"{DocumentsUrl}/communityPosts/{Uri.EscapeDataString(postId)}";
+
     // PUBLISH A POST
 
     public async Task<string> PublishPostAsync(
@@ -35,15 +72,7 @@ public class CommunityPostService
         List<string> attachmentUrls,
         List<string> attachmentNames)
     {
-        string? idToken = await session.GetValidIdTokenAsync();
-        string? userId = await session.GetUserIdAsync();
-
-        if (string.IsNullOrWhiteSpace(idToken) ||
-            string.IsNullOrWhiteSpace(userId))
-        {
-            throw new Exception(
-                "Your login session has expired. Please log in again.");
-        }
+        var (idToken, userId) = await GetSessionAsync();
 
         if (attachmentUrls == null ||
             attachmentNames == null ||
@@ -53,17 +82,14 @@ public class CommunityPostService
             throw new Exception("Invalid attachment information.");
         }
 
-        JsonObject profile = await GetPublicProfileAsync(
-            userId, idToken);
+        JsonObject profile =
+            await GetPublicProfileAsync(userId, idToken);
 
         string nickname = GetStringField(profile, "nickname");
-
-        string institutionName = GetStringField(
-            profile, "institutionName");
-
-        string institutionType = GetStringField(
-            profile, "institutionType");
-
+        string institutionName =
+            GetStringField(profile, "institutionName");
+        string institutionType =
+            GetStringField(profile, "institutionType");
         string photoUrl = GetStringField(profile, "photoURL");
 
         if (string.IsNullOrWhiteSpace(nickname) ||
@@ -84,90 +110,49 @@ public class CommunityPostService
             ["link"] = StringField(link),
             ["attachmentUrls"] = StringArrayField(attachmentUrls),
             ["attachmentNames"] = StringArrayField(attachmentNames),
-
-            ["createdAt"] = new JsonObject
-            {
-                ["timestampValue"] = DateTime.UtcNow.ToString("O")
-            },
-
-            ["likesCount"] = new JsonObject
-            {
-                ["integerValue"] = "0"
-            },
-
-            ["commentsCount"] = new JsonObject
-            {
-                ["integerValue"] = "0"
-            }
+            ["createdAt"] = TimestampField(DateTime.UtcNow),
+            ["likesCount"] = IntegerField(0),
+            ["commentsCount"] = IntegerField(0)
         };
 
         if (!string.IsNullOrWhiteSpace(photoUrl))
-        {
             fields["authorPhotoURL"] = StringField(photoUrl);
-        }
 
         JsonObject document = new()
         {
             ["fields"] = fields
         };
 
-        using var request = new HttpRequestMessage(
+        using var request = CreateRequest(
             HttpMethod.Post,
-            $"{DocumentsUrl}/communityPosts");
+            $"{DocumentsUrl}/communityPosts",
+            idToken);
 
-        request.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", idToken);
-
-        request.Content = new StringContent(
-            document.ToJsonString(),
-            Encoding.UTF8,
-            "application/json");
+        request.Content = JsonContent(document);
 
         using var response = await http.SendAsync(request);
-
         string responseText =
             await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-        {
             throw new Exception(GetFirebaseError(responseText));
-        }
 
         using var result = JsonDocument.Parse(responseText);
 
-        if (!result.RootElement.TryGetProperty(
-            "name", out var nameElement))
-        {
-            throw new Exception(
-                "The post was saved, but its ID was not returned.");
-        }
-
-        string? fullName = nameElement.GetString();
-
-        // Invalidate old feed after successful publishing.
+        if (!result.RootElement.TryGetProperty("name", out var name))
+            throw new Exception("The post was saved, but its ID was not returned.");
 
         InvalidateCache(userId);
 
-        return fullName?.Split('/').Last() ?? "";
+        return name.GetString()?.Split('/').Last() ?? "";
     }
 
     // GET LATEST POSTS
-    // Uses Firestore sorting and a short-lived cache.
 
     public async Task<List<CommunityPostItem>> GetLatestPostsAsync(
         bool forceRefresh = false)
     {
-        string? idToken = await session.GetValidIdTokenAsync();
-        string? userId = await session.GetUserIdAsync();
-
-        if (string.IsNullOrWhiteSpace(idToken) ||
-            string.IsNullOrWhiteSpace(userId))
-        {
-            throw new Exception(
-                "Your login session has expired. Please log in again.");
-        }
-
-        // Return cached posts when available.
+        var (idToken, userId) = await GetSessionAsync();
 
         if (!forceRefresh &&
             cachedUserId == userId &&
@@ -180,8 +165,6 @@ public class CommunityPostService
 
         try
         {
-            // Check cache again after acquiring the lock.
-
             if (!forceRefresh &&
                 cachedUserId == userId &&
                 DateTime.UtcNow - cacheTime < CacheDuration)
@@ -189,27 +172,18 @@ public class CommunityPostService
                 return cachedPosts.ToList();
             }
 
-            // Ask Firestore to return newest posts first.
-
             string url =
                 $"{DocumentsUrl}/communityPosts?pageSize=30&orderBy=createdAt%20desc";
 
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get,
-                url);
-
-            request.Headers.Authorization =
-                new AuthenticationHeaderValue("Bearer", idToken);
+            using var request =
+                CreateRequest(HttpMethod.Get, url, idToken);
 
             using var response = await http.SendAsync(request);
-
             string responseText =
                 await response.Content.ReadAsStringAsync();
 
             if (!response.IsSuccessStatusCode)
-            {
                 throw new Exception(GetFirebaseError(responseText));
-            }
 
             using var result = JsonDocument.Parse(responseText);
 
@@ -219,85 +193,56 @@ public class CommunityPostService
                 "documents", out var documents) &&
                 documents.ValueKind == JsonValueKind.Array)
             {
-                foreach (JsonElement document in
-                    documents.EnumerateArray())
+                foreach (JsonElement document in documents.EnumerateArray())
                 {
-                    if (!document.TryGetProperty(
-                        "fields", out var fields))
-                    {
+                    if (!document.TryGetProperty("fields", out var fields))
                         continue;
-                    }
 
-                    string documentName = "";
+                    string documentName =
+                        document.TryGetProperty("name", out var name)
+                            ? name.GetString() ?? ""
+                            : "";
 
-                    if (document.TryGetProperty(
-                        "name", out var name))
-                    {
-                        documentName = name.GetString() ?? "";
-                    }
-
-                    string postId =
-                        documentName.Split('/').Last();
-
-                    string timestamp = GetTimestampField(
-                        fields, "createdAt");
+                    string timestamp =
+                        GetTimestampField(fields, "createdAt");
 
                     DateTimeOffset createdAt =
-                        DateTimeOffset.TryParse(
-                            timestamp, out var parsedDate)
-                            ? parsedDate
+                        DateTimeOffset.TryParse(timestamp, out var parsed)
+                            ? parsed
                             : DateTimeOffset.MinValue;
 
                     posts.Add(new CommunityPostItem
                     {
-                        PostId = postId,
-
-                        AuthorId = GetStringField(
-                            fields, "authorId"),
-
-                        Nickname = GetStringField(
-                            fields, "nickname"),
-
-                        InstitutionName = GetStringField(
-                            fields, "institutionName"),
-
-                        InstitutionType = GetStringField(
-                            fields, "institutionType"),
-
-                        AuthorPhotoURL = GetStringField(
-                            fields, "authorPhotoURL"),
-
-                        Text = GetStringField(
-                            fields, "text"),
-
-                        Link = GetStringField(
-                            fields, "link"),
-
-                        AttachmentUrls = GetStringArrayField(
-                            fields, "attachmentUrls"),
-
-                        AttachmentNames = GetStringArrayField(
-                            fields, "attachmentNames"),
-
+                        PostId = documentName.Split('/').Last(),
+                        AuthorId = GetStringField(fields, "authorId"),
+                        Nickname = GetStringField(fields, "nickname"),
+                        InstitutionName =
+                            GetStringField(fields, "institutionName"),
+                        InstitutionType =
+                            GetStringField(fields, "institutionType"),
+                        AuthorPhotoURL =
+                            GetStringField(fields, "authorPhotoURL"),
+                        Text = GetStringField(fields, "text"),
+                        Link = GetStringField(fields, "link"),
+                        AttachmentUrls =
+                            GetStringArrayField(fields, "attachmentUrls"),
+                        AttachmentNames =
+                            GetStringArrayField(fields, "attachmentNames"),
                         CreatedAt = createdAt,
 
-                        LikesCount = GetIntegerField(
-                            fields, "likesCount"),
-
-                        CommentsCount = GetIntegerField(
-                            fields, "commentsCount")
+                        // These values are refreshed from subcollections
+                        // by GetPostActivityAsync.
+                        LikesCount = 0,
+                        CommentsCount = 0
                     });
                 }
             }
-
-            // Store results in memory.
 
             cachedPosts = posts
                 .OrderByDescending(p => p.CreatedAt)
                 .ToList();
 
             cachedUserId = userId;
-
             cacheTime = DateTime.UtcNow;
 
             return cachedPosts.ToList();
@@ -306,6 +251,345 @@ public class CommunityPostService
         {
             cacheLock.Release();
         }
+    }
+
+    // LIKE OR UNLIKE A POST
+    // Returns true when liked, false when unliked.
+
+    public async Task<bool> ToggleLikeAsync(string postId)
+    {
+        if (string.IsNullOrWhiteSpace(postId))
+            throw new Exception("Invalid post ID.");
+
+        var (token, userId) = await GetSessionAsync();
+
+        string likeUrl =
+            $"{PostPath(postId)}/likes/{Uri.EscapeDataString(userId)}";
+
+        using var checkRequest =
+            CreateRequest(HttpMethod.Get, likeUrl, token);
+
+        using var checkResponse =
+            await http.SendAsync(checkRequest);
+
+        if (checkResponse.IsSuccessStatusCode)
+        {
+            using var deleteRequest =
+                CreateRequest(HttpMethod.Delete, likeUrl, token);
+
+            using var deleteResponse =
+                await http.SendAsync(deleteRequest);
+
+            string deleteText =
+                await deleteResponse.Content.ReadAsStringAsync();
+
+            if (!deleteResponse.IsSuccessStatusCode)
+                throw new Exception(GetFirebaseError(deleteText));
+
+            return false;
+        }
+
+        if ((int)checkResponse.StatusCode != 404)
+        {
+            string error =
+                await checkResponse.Content.ReadAsStringAsync();
+
+            throw new Exception(GetFirebaseError(error));
+        }
+
+        JsonObject likeDocument = new()
+        {
+            ["fields"] = new JsonObject
+            {
+                ["userId"] = StringField(userId),
+                ["createdAt"] = TimestampField(DateTime.UtcNow)
+            }
+        };
+
+        using var createRequest = CreateRequest(
+            HttpMethod.Post,
+            $"{PostPath(postId)}/likes?documentId={Uri.EscapeDataString(userId)}",
+            token);
+
+        createRequest.Content = JsonContent(likeDocument);
+
+        using var createResponse =
+            await http.SendAsync(createRequest);
+
+        string createText =
+            await createResponse.Content.ReadAsStringAsync();
+
+        if (!createResponse.IsSuccessStatusCode)
+            throw new Exception(GetFirebaseError(createText));
+
+        return true;
+    }
+
+    // CHECK WHETHER CURRENT USER LIKED A POST
+
+    public async Task<bool> HasUserLikedAsync(string postId)
+    {
+        var (token, userId) = await GetSessionAsync();
+
+        string url =
+            $"{PostPath(postId)}/likes/{Uri.EscapeDataString(userId)}";
+
+        using var request =
+            CreateRequest(HttpMethod.Get, url, token);
+
+        using var response = await http.SendAsync(request);
+
+        if (response.IsSuccessStatusCode)
+            return true;
+
+        if ((int)response.StatusCode == 404)
+            return false;
+
+        string error = await response.Content.ReadAsStringAsync();
+        throw new Exception(GetFirebaseError(error));
+    }
+
+    // GET POST LIKE AND COMMENT COUNTS
+
+    public async Task<(int Likes, int Comments, bool IsLiked)>
+        GetPostActivityAsync(string postId)
+    {
+        var likeTask = GetLikeCountAsync(postId);
+        var commentTask = GetCommentCountAsync(postId);
+        var likedTask = HasUserLikedAsync(postId);
+
+        await Task.WhenAll(likeTask, commentTask, likedTask);
+
+        return (
+            await likeTask,
+            await commentTask,
+            await likedTask
+        );
+    }
+
+    public async Task<int> GetLikeCountAsync(string postId)
+    {
+        var documents = await GetSubcollectionAsync(postId, "likes");
+        return documents.Count;
+    }
+
+    public async Task<int> GetCommentCountAsync(string postId)
+    {
+        var documents = await GetSubcollectionAsync(postId, "comments");
+        return documents.Count;
+    }
+
+    // ADD A COMMENT
+    // Text, attachments, or both are supported.
+
+    public async Task<string> AddCommentAsync(
+        string postId,
+        string text,
+        List<string> attachmentUrls,
+        List<string> attachmentNames,
+        List<string> attachmentTypes)
+    {
+        if (string.IsNullOrWhiteSpace(postId))
+            throw new Exception("Invalid post ID.");
+
+        text = text?.Trim() ?? "";
+
+        attachmentUrls ??= new List<string>();
+        attachmentNames ??= new List<string>();
+        attachmentTypes ??= new List<string>();
+
+        if (string.IsNullOrWhiteSpace(text) &&
+            attachmentUrls.Count == 0)
+        {
+            throw new Exception(
+                "Write a comment or attach a file first.");
+        }
+
+        if (text.Length > 5000)
+            throw new Exception("Your comment is too long.");
+
+        if (attachmentUrls.Count > 5 ||
+            attachmentUrls.Count != attachmentNames.Count ||
+            attachmentUrls.Count != attachmentTypes.Count)
+        {
+            throw new Exception(
+                "A comment can contain up to 5 valid attachments.");
+        }
+
+        var (token, userId) = await GetSessionAsync();
+
+        JsonObject profile =
+            await GetPublicProfileAsync(userId, token);
+
+        string nickname = GetStringField(profile, "nickname");
+        string photoUrl = GetStringField(profile, "photoURL");
+
+        if (string.IsNullOrWhiteSpace(nickname))
+            throw new Exception("Your profile nickname is missing.");
+
+        JsonObject fields = new()
+        {
+            ["authorId"] = StringField(userId),
+            ["nickname"] = StringField(nickname),
+            ["text"] = StringField(text),
+            ["attachmentUrls"] = StringArrayField(attachmentUrls),
+            ["attachmentNames"] = StringArrayField(attachmentNames),
+            ["attachmentTypes"] = StringArrayField(attachmentTypes),
+            ["createdAt"] = TimestampField(DateTime.UtcNow)
+        };
+
+        if (!string.IsNullOrWhiteSpace(photoUrl))
+            fields["authorPhotoURL"] = StringField(photoUrl);
+
+        JsonObject document = new()
+        {
+            ["fields"] = fields
+        };
+
+        using var request = CreateRequest(
+            HttpMethod.Post,
+            $"{PostPath(postId)}/comments",
+            token);
+
+        request.Content = JsonContent(document);
+
+        using var response = await http.SendAsync(request);
+        string responseText =
+            await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+            throw new Exception(GetFirebaseError(responseText));
+
+        using var result = JsonDocument.Parse(responseText);
+
+        if (!result.RootElement.TryGetProperty("name", out var name))
+            throw new Exception("The comment was saved, but its ID was not returned.");
+
+        return name.GetString()?.Split('/').Last() ?? "";
+    }
+
+    // GET COMMENTS FOR A POST
+
+    public async Task<List<CommunityCommentItem>> GetCommentsAsync(
+        string postId)
+    {
+        var documents =
+            await GetSubcollectionAsync(postId, "comments");
+
+        List<CommunityCommentItem> comments = new();
+
+        foreach (JsonElement document in documents)
+        {
+            if (!document.TryGetProperty("fields", out var fields))
+                continue;
+
+            string documentName =
+                document.TryGetProperty("name", out var name)
+                    ? name.GetString() ?? ""
+                    : "";
+
+            string timestamp =
+                GetTimestampField(fields, "createdAt");
+
+            DateTimeOffset createdAt =
+                DateTimeOffset.TryParse(timestamp, out var parsed)
+                    ? parsed
+                    : DateTimeOffset.MinValue;
+
+            comments.Add(new CommunityCommentItem
+            {
+                CommentId = documentName.Split('/').Last(),
+                AuthorId = GetStringField(fields, "authorId"),
+                Nickname = GetStringField(fields, "nickname"),
+                AuthorPhotoURL =
+                    GetStringField(fields, "authorPhotoURL"),
+                Text = GetStringField(fields, "text"),
+                AttachmentUrls =
+                    GetStringArrayField(fields, "attachmentUrls"),
+                AttachmentNames =
+                    GetStringArrayField(fields, "attachmentNames"),
+                AttachmentTypes =
+                    GetStringArrayField(fields, "attachmentTypes"),
+                CreatedAt = createdAt
+            });
+        }
+
+        return comments
+            .OrderBy(c => c.CreatedAt)
+            .ToList();
+    }
+
+    // DELETE A COMMENT
+    // Firestore rules decide whether the user owns it or is superadmin.
+
+    public async Task DeleteCommentAsync(
+        string postId,
+        string commentId)
+    {
+        var (token, _) = await GetSessionAsync();
+
+        string url =
+            $"{PostPath(postId)}/comments/{Uri.EscapeDataString(commentId)}";
+
+        using var request =
+            CreateRequest(HttpMethod.Delete, url, token);
+
+        using var response = await http.SendAsync(request);
+        string responseText =
+            await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+            throw new Exception(GetFirebaseError(responseText));
+    }
+
+    // LIST A SUBCOLLECTION, INCLUDING NEXT PAGES
+
+    private async Task<List<JsonElement>> GetSubcollectionAsync(
+        string postId,
+        string collection)
+    {
+        var (token, _) = await GetSessionAsync();
+
+        List<JsonElement> documents = new();
+        string? pageToken = null;
+
+        do
+        {
+            string url =
+                $"{PostPath(postId)}/{collection}?pageSize=1000";
+
+            if (!string.IsNullOrWhiteSpace(pageToken))
+                url += "&pageToken=" + Uri.EscapeDataString(pageToken);
+
+            using var request =
+                CreateRequest(HttpMethod.Get, url, token);
+
+            using var response = await http.SendAsync(request);
+            string responseText =
+                await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception(GetFirebaseError(responseText));
+
+            using var result = JsonDocument.Parse(responseText);
+
+            if (result.RootElement.TryGetProperty(
+                "documents", out var items) &&
+                items.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in items.EnumerateArray())
+                    documents.Add(item.Clone());
+            }
+
+            pageToken =
+                result.RootElement.TryGetProperty(
+                    "nextPageToken", out var next)
+                    ? next.GetString()
+                    : null;
+
+        } while (!string.IsNullOrWhiteSpace(pageToken));
+
+        return documents;
     }
 
     // CLEAR CACHE
@@ -327,22 +611,18 @@ public class CommunityPostService
         string userId,
         string idToken)
     {
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"{DocumentsUrl}/publicProfiles/{Uri.EscapeDataString(userId)}");
+        string url =
+            $"{DocumentsUrl}/publicProfiles/{Uri.EscapeDataString(userId)}";
 
-        request.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", idToken);
+        using var request =
+            CreateRequest(HttpMethod.Get, url, idToken);
 
         using var response = await http.SendAsync(request);
-
         string responseText =
             await response.Content.ReadAsStringAsync();
 
         if (!response.IsSuccessStatusCode)
-        {
             throw new Exception(GetFirebaseError(responseText));
-        }
 
         JsonObject? root =
             JsonNode.Parse(responseText)?.AsObject();
@@ -351,26 +631,20 @@ public class CommunityPostService
             root?["fields"]?.AsObject();
 
         if (fields == null)
-        {
-            throw new Exception(
-                "Your public profile document was not found.");
-        }
+            throw new Exception("Your public profile document was not found.");
 
         return fields;
     }
 
     // FIRESTORE FIELD HELPERS
 
-    private static JsonObject StringField(string value)
-    {
-        return new JsonObject
+    private static JsonObject StringField(string value) =>
+        new()
         {
-            ["stringValue"] = value
+            ["stringValue"] = value ?? ""
         };
-    }
 
-    private static JsonObject StringArrayField(
-        List<string> values)
+    private static JsonObject StringArrayField(List<string> values)
     {
         JsonArray array = new();
 
@@ -390,6 +664,18 @@ public class CommunityPostService
             }
         };
     }
+
+    private static JsonObject TimestampField(DateTime date) =>
+        new()
+        {
+            ["timestampValue"] = date.ToUniversalTime().ToString("O")
+        };
+
+    private static JsonObject IntegerField(int value) =>
+        new()
+        {
+            ["integerValue"] = value.ToString()
+        };
 
     private static string GetStringField(
         JsonObject fields,
@@ -428,11 +714,8 @@ public class CommunityPostService
 
         foreach (var item in items.EnumerateArray())
         {
-            if (item.TryGetProperty(
-                "stringValue", out var value))
-            {
+            if (item.TryGetProperty("stringValue", out var value))
                 values.Add(value.GetString() ?? "");
-            }
         }
 
         return values;
@@ -451,26 +734,11 @@ public class CommunityPostService
         return "";
     }
 
-    private static int GetIntegerField(
-        JsonElement fields,
-        string fieldName)
-    {
-        if (fields.TryGetProperty(fieldName, out var field) &&
-            field.TryGetProperty("integerValue", out var value) &&
-            int.TryParse(value.GetString(), out int number))
-        {
-            return number;
-        }
-
-        return 0;
-    }
-
     private static string GetFirebaseError(string responseText)
     {
         try
         {
-            using var document =
-                JsonDocument.Parse(responseText);
+            using var document = JsonDocument.Parse(responseText);
 
             if (document.RootElement.TryGetProperty(
                 "error", out var error) &&
@@ -510,4 +778,21 @@ public class CommunityPostItem
 
     public int LikesCount { get; set; }
     public int CommentsCount { get; set; }
+}
+
+// COMMENT MODEL
+
+public class CommunityCommentItem
+{
+    public string CommentId { get; set; } = "";
+    public string AuthorId { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string AuthorPhotoURL { get; set; } = "";
+    public string Text { get; set; } = "";
+
+    public List<string> AttachmentUrls { get; set; } = new();
+    public List<string> AttachmentNames { get; set; } = new();
+    public List<string> AttachmentTypes { get; set; } = new();
+
+    public DateTimeOffset CreatedAt { get; set; }
 }
