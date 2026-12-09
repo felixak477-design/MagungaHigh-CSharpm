@@ -1,7 +1,9 @@
+
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Linq;
 
 namespace MagungaHigh;
 
@@ -9,12 +11,24 @@ public class CommunityPostService
 {
     private static readonly HttpClient http = new();
 
+    private static readonly SemaphoreSlim cacheLock = new(1, 1);
+
+    private static List<CommunityPostItem> cachedPosts = new();
+
+    private static string cachedUserId = "";
+
+    private static DateTime cacheTime = DateTime.MinValue;
+
+    private static readonly TimeSpan CacheDuration =
+        TimeSpan.FromSeconds(20);
+
     private readonly FirebaseSessionService session = new();
 
     private static string DocumentsUrl =>
         $"https://firestore.googleapis.com/v1/projects/{FirebaseConfig.ProjectId}/databases/(default)/documents";
 
     // PUBLISH A POST
+
     public async Task<string> PublishPostAsync(
         string message,
         string link,
@@ -31,7 +45,9 @@ public class CommunityPostService
                 "Your login session has expired. Please log in again.");
         }
 
-        if (attachmentUrls.Count != attachmentNames.Count ||
+        if (attachmentUrls == null ||
+            attachmentNames == null ||
+            attachmentUrls.Count != attachmentNames.Count ||
             attachmentUrls.Count > 10)
         {
             throw new Exception("Invalid attachment information.");
@@ -41,6 +57,7 @@ public class CommunityPostService
             userId, idToken);
 
         string nickname = GetStringField(profile, "nickname");
+
         string institutionName = GetStringField(
             profile, "institutionName");
 
@@ -67,14 +84,17 @@ public class CommunityPostService
             ["link"] = StringField(link),
             ["attachmentUrls"] = StringArrayField(attachmentUrls),
             ["attachmentNames"] = StringArrayField(attachmentNames),
+
             ["createdAt"] = new JsonObject
             {
                 ["timestampValue"] = DateTime.UtcNow.ToString("O")
             },
+
             ["likesCount"] = new JsonObject
             {
                 ["integerValue"] = "0"
             },
+
             ["commentsCount"] = new JsonObject
             {
                 ["integerValue"] = "0"
@@ -124,105 +144,185 @@ public class CommunityPostService
 
         string? fullName = nameElement.GetString();
 
+        // Invalidate old feed after successful publishing.
+
+        InvalidateCache(userId);
+
         return fullName?.Split('/').Last() ?? "";
     }
 
-    // GET THE LATEST 30 POSTS
-    public async Task<List<CommunityPostItem>> GetLatestPostsAsync()
+    // GET LATEST POSTS
+    // Uses Firestore sorting and a short-lived cache.
+
+    public async Task<List<CommunityPostItem>> GetLatestPostsAsync(
+        bool forceRefresh = false)
     {
         string? idToken = await session.GetValidIdTokenAsync();
+        string? userId = await session.GetUserIdAsync();
 
-        if (string.IsNullOrWhiteSpace(idToken))
+        if (string.IsNullOrWhiteSpace(idToken) ||
+            string.IsNullOrWhiteSpace(userId))
         {
             throw new Exception(
                 "Your login session has expired. Please log in again.");
         }
 
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"{DocumentsUrl}/communityPosts?pageSize=30");
+        // Return cached posts when available.
 
-        request.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", idToken);
-
-        using var response = await http.SendAsync(request);
-
-        string responseText =
-            await response.Content.ReadAsStringAsync();
-
-        if (!response.IsSuccessStatusCode)
+        if (!forceRefresh &&
+            cachedUserId == userId &&
+            DateTime.UtcNow - cacheTime < CacheDuration)
         {
-            throw new Exception(GetFirebaseError(responseText));
+            return cachedPosts.ToList();
         }
 
-        using var result = JsonDocument.Parse(responseText);
+        await cacheLock.WaitAsync();
 
-        List<CommunityPostItem> posts = new();
-
-        if (!result.RootElement.TryGetProperty(
-            "documents", out var documents) ||
-            documents.ValueKind != JsonValueKind.Array)
+        try
         {
-            return posts;
-        }
+            // Check cache again after acquiring the lock.
 
-        foreach (JsonElement document in documents.EnumerateArray())
-        {
-            if (!document.TryGetProperty(
-                "fields", out var fields))
+            if (!forceRefresh &&
+                cachedUserId == userId &&
+                DateTime.UtcNow - cacheTime < CacheDuration)
             {
-                continue;
+                return cachedPosts.ToList();
             }
 
-            string documentName = "";
+            // Ask Firestore to return newest posts first.
 
-            if (document.TryGetProperty("name", out var name))
+            string url =
+                $"{DocumentsUrl}/communityPosts?pageSize=30&orderBy=createdAt%20desc";
+
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                url);
+
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", idToken);
+
+            using var response = await http.SendAsync(request);
+
+            string responseText =
+                await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
             {
-                documentName = name.GetString() ?? "";
+                throw new Exception(GetFirebaseError(responseText));
             }
 
-            string postId = documentName.Split('/').Last();
+            using var result = JsonDocument.Parse(responseText);
 
-            string timestamp = GetTimestampField(
-                fields, "createdAt");
+            List<CommunityPostItem> posts = new();
 
-            DateTimeOffset createdAt =
-                DateTimeOffset.TryParse(
-                    timestamp, out var parsedDate)
-                    ? parsedDate
-                    : DateTimeOffset.MinValue;
-
-            posts.Add(new CommunityPostItem
+            if (result.RootElement.TryGetProperty(
+                "documents", out var documents) &&
+                documents.ValueKind == JsonValueKind.Array)
             {
-                PostId = postId,
-                AuthorId = GetStringField(fields, "authorId"),
-                Nickname = GetStringField(fields, "nickname"),
-                InstitutionName = GetStringField(
-                    fields, "institutionName"),
-                InstitutionType = GetStringField(
-                    fields, "institutionType"),
-                AuthorPhotoURL = GetStringField(
-                    fields, "authorPhotoURL"),
-                Text = GetStringField(fields, "text"),
-                Link = GetStringField(fields, "link"),
-                AttachmentUrls = GetStringArrayField(
-                    fields, "attachmentUrls"),
-                AttachmentNames = GetStringArrayField(
-                    fields, "attachmentNames"),
-                CreatedAt = createdAt,
-                LikesCount = GetIntegerField(
-                    fields, "likesCount"),
-                CommentsCount = GetIntegerField(
-                    fields, "commentsCount")
-            });
-        }
+                foreach (JsonElement document in
+                    documents.EnumerateArray())
+                {
+                    if (!document.TryGetProperty(
+                        "fields", out var fields))
+                    {
+                        continue;
+                    }
 
-        return posts
-            .OrderByDescending(p => p.CreatedAt)
-            .ToList();
+                    string documentName = "";
+
+                    if (document.TryGetProperty(
+                        "name", out var name))
+                    {
+                        documentName = name.GetString() ?? "";
+                    }
+
+                    string postId =
+                        documentName.Split('/').Last();
+
+                    string timestamp = GetTimestampField(
+                        fields, "createdAt");
+
+                    DateTimeOffset createdAt =
+                        DateTimeOffset.TryParse(
+                            timestamp, out var parsedDate)
+                            ? parsedDate
+                            : DateTimeOffset.MinValue;
+
+                    posts.Add(new CommunityPostItem
+                    {
+                        PostId = postId,
+
+                        AuthorId = GetStringField(
+                            fields, "authorId"),
+
+                        Nickname = GetStringField(
+                            fields, "nickname"),
+
+                        InstitutionName = GetStringField(
+                            fields, "institutionName"),
+
+                        InstitutionType = GetStringField(
+                            fields, "institutionType"),
+
+                        AuthorPhotoURL = GetStringField(
+                            fields, "authorPhotoURL"),
+
+                        Text = GetStringField(
+                            fields, "text"),
+
+                        Link = GetStringField(
+                            fields, "link"),
+
+                        AttachmentUrls = GetStringArrayField(
+                            fields, "attachmentUrls"),
+
+                        AttachmentNames = GetStringArrayField(
+                            fields, "attachmentNames"),
+
+                        CreatedAt = createdAt,
+
+                        LikesCount = GetIntegerField(
+                            fields, "likesCount"),
+
+                        CommentsCount = GetIntegerField(
+                            fields, "commentsCount")
+                    });
+                }
+            }
+
+            // Store results in memory.
+
+            cachedPosts = posts
+                .OrderByDescending(p => p.CreatedAt)
+                .ToList();
+
+            cachedUserId = userId;
+
+            cacheTime = DateTime.UtcNow;
+
+            return cachedPosts.ToList();
+        }
+        finally
+        {
+            cacheLock.Release();
+        }
     }
 
-    // READ A MEMBER'S PUBLIC PROFILE
+    // CLEAR CACHE
+
+    public static void InvalidateCache(string userId = "")
+    {
+        if (string.IsNullOrWhiteSpace(userId) ||
+            cachedUserId == userId)
+        {
+            cachedPosts.Clear();
+            cachedUserId = "";
+            cacheTime = DateTime.MinValue;
+        }
+    }
+
+    // READ PUBLIC PROFILE
+
     private async Task<JsonObject> GetPublicProfileAsync(
         string userId,
         string idToken)
@@ -258,6 +358,8 @@ public class CommunityPostService
 
         return fields;
     }
+
+    // FIRESTORE FIELD HELPERS
 
     private static JsonObject StringField(string value)
     {
@@ -373,7 +475,7 @@ public class CommunityPostService
             if (document.RootElement.TryGetProperty(
                 "error", out var error) &&
                 error.TryGetProperty(
-                    "message", out var message))
+                "message", out var message))
             {
                 return message.GetString()
                     ?? "An unknown Firebase error occurred.";
@@ -381,12 +483,14 @@ public class CommunityPostService
         }
         catch
         {
-            // Use the general error below.
+            // Use general error below.
         }
 
         return "An unexpected database error occurred.";
     }
 }
+
+// POST MODEL
 
 public class CommunityPostItem
 {
