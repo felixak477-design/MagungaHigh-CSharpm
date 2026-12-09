@@ -279,7 +279,7 @@ public class DashboardPage : ContentPage
         {
             Text = text,
             FontSize = 15,
-            HorizontalTextAlignment = TextAlignment.Start,
+            HorizontalOptions = LayoutOptions.Center,
             BackgroundColor = cardColor,
             TextColor = Colors.White,
             CornerRadius = 9,
