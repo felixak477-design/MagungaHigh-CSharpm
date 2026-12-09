@@ -1,5 +1,11 @@
 
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.ApplicationModel;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace MagungaHigh;
 
@@ -8,43 +14,123 @@ public class DashboardPage : ContentPage
     private readonly Color navy = Color.FromArgb("#10182B");
     private readonly Color gold = Color.FromArgb("#D4AF37");
     private readonly Color cardColor = Color.FromArgb("#1C263A");
+    private readonly Color muted = Color.FromArgb("#AAB3C2");
+
+    private readonly CommunityPostService postService = new();
+
+    private readonly VerticalStackLayout postsContainer;
+    private readonly Button plusButton;
+    private readonly VerticalStackLayout plusMenu;
+
+    private bool isLoading;
+    private bool animatePlus;
 
     public DashboardPage()
     {
-        Title = "Dashboard";
+        Title = "ZENOVA";
         BackgroundColor = navy;
 
-        var header = BuildHeader();
-        var content = BuildHomeContent();
-        var bottomNavigation = BuildBottomNavigation();
+        postsContainer = new VerticalStackLayout
+        {
+            Spacing = 14
+        };
+
+        plusButton = new Button
+        {
+            Text = "+",
+            FontSize = 30,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = Colors.White,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+                GradientStops =
+                {
+                    new GradientStop(
+                        Color.FromArgb("#8B5CF6"), 0.0f),
+                    new GradientStop(
+                        Color.FromArgb("#EC4899"), 0.5f),
+                    new GradientStop(
+                        Color.FromArgb("#D4AF37"), 1.0f)
+                }
+            },
+            CornerRadius = 28,
+            WidthRequest = 52,
+            HeightRequest = 52,
+            Padding = 0,
+            Shadow = new Shadow
+            {
+                Brush = new SolidColorBrush(
+                    Color.FromArgb("#C084FC")),
+                Offset = new Point(0, 0),
+                Radius = 15,
+                Opacity = 0.85f
+            }
+        };
+
+        plusMenu = BuildPlusMenu();
+        plusMenu.IsVisible = false;
+
+        plusButton.Clicked += async (s, e) =>
+        {
+            plusMenu.IsVisible = !plusMenu.IsVisible;
+
+            if (plusMenu.IsVisible)
+            {
+                await plusMenu.FadeTo(1, 180);
+            }
+        };
 
         var mainLayout = new Grid
         {
             RowDefinitions =
             {
                 new RowDefinition(GridLength.Auto),
-                new RowDefinition(GridLength.Star),
-                new RowDefinition(GridLength.Auto)
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Star)
             }
         };
+
+        var header = BuildHeader();
+        var navigation = BuildTopNavigation();
+        var content = BuildHomeContent();
 
         mainLayout.Add(header);
         Grid.SetRow(header, 0);
 
-        mainLayout.Add(content);
-        Grid.SetRow(content, 1);
+        mainLayout.Add(navigation);
+        Grid.SetRow(navigation, 1);
 
-        mainLayout.Add(bottomNavigation);
-        Grid.SetRow(bottomNavigation, 2);
+        mainLayout.Add(content);
+        Grid.SetRow(content, 2);
 
         Content = mainLayout;
     }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+
+        animatePlus = true;
+        _ = AnimatePlusButtonAsync();
+
+        await LoadHomePostsAsync();
+    }
+
+    protected override void OnDisappearing()
+    {
+        animatePlus = false;
+        base.OnDisappearing();
+    }
+
+    // TOP HEADER: ZENOVA + GLOWING PLUS
 
     private View BuildHeader()
     {
         var header = new Grid
         {
-            Padding = new Thickness(15, 10),
+            Padding = new Thickness(13, 9),
             BackgroundColor = Color.FromArgb("#172239"),
             ColumnDefinitions =
             {
@@ -53,13 +139,22 @@ public class DashboardPage : ContentPage
             }
         };
 
-        var title = new Label
+        var brand = new HorizontalStackLayout
         {
-            Text = "NATIONAL SCHOOL PORTAL",
-            FontSize = 17,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = gold,
-            VerticalOptions = LayoutOptions.Center
+            Spacing = 12,
+            VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                new Label
+                {
+                    Text = "ZENOVA",
+                    FontSize = 23,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = gold,
+                    VerticalTextAlignment = TextAlignment.Center
+                },
+                plusButton
+            }
         };
 
         var profileButton = new Button
@@ -69,8 +164,8 @@ public class DashboardPage : ContentPage
             BackgroundColor = cardColor,
             TextColor = gold,
             CornerRadius = 28,
-            WidthRequest = 52,
-            HeightRequest = 52,
+            WidthRequest = 48,
+            HeightRequest = 48,
             Padding = 0
         };
 
@@ -79,225 +174,131 @@ public class DashboardPage : ContentPage
             await Navigation.PushAsync(new ProfilePage());
         };
 
-        header.Add(title);
+        header.Add(brand);
+
         header.Add(profileButton);
         Grid.SetColumn(profileButton, 1);
 
-        return header;
-    }
-
-    private View BuildHomeContent()
-    {
-        var feed = new VerticalStackLayout
+        return new VerticalStackLayout
         {
-            Spacing = 14,
-            Padding = new Thickness(12, 8, 12, 20)
-        };
-
-        feed.Children.Add(new Label
-        {
-            Text = "Home",
-            FontSize = 25,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.White
-        });
-
-        feed.Children.Add(new Label
-        {
-            Text = "Welcome to your school community.",
-            FontSize = 13,
-            TextColor = Colors.LightGray
-        });
-
-        feed.Children.Add(BuildLearningCentre());
-        feed.Children.Add(BuildCreatePost());
-
-        feed.Children.Add(new Label
-        {
-            Text = "Community Feed",
-            FontSize = 19,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = gold
-        });
-
-        feed.Children.Add(BuildPost(
-            "School Community",
-            "Welcome to the national school community. Connect, learn and share useful information.",
-            "Just now"
-        ));
-
-        feed.Children.Add(BuildPost(
-            "Learning Updates",
-            "Use the Learning Centre to access educational materials, notes and revision resources.",
-            "Today"
-        ));
-
-        return new ScrollView
-        {
-            Content = feed
-        };
-    }
-
-    private View BuildLearningCentre()
-    {
-        var button = new Button
-        {
-            Text = "OPEN LEARNING CENTRE →",
-            BackgroundColor = gold,
-            TextColor = Colors.Black,
-            FontAttributes = FontAttributes.Bold,
-            CornerRadius = 9,
-            HeightRequest = 48
-        };
-
-        button.Clicked += async (s, e) =>
-        {
-            await DisplayAlert(
-                "Learning Centre",
-                "Learning Centre will be connected next.",
-                "OK");
-        };
-
-        return new Frame
-        {
-            BackgroundColor = cardColor,
-            BorderColor = gold,
-            CornerRadius = 12,
-            Padding = 15,
-            HasShadow = false,
-            Content = new VerticalStackLayout
+            Spacing = 0,
+            Children =
             {
-                Spacing = 10,
-                Children =
-                {
-                    new Label
-                    {
-                        Text = "📚 Learning Centre",
-                        FontSize = 19,
-                        FontAttributes = FontAttributes.Bold,
-                        TextColor = gold
-                    },
-                    new Label
-                    {
-                        Text = "Access learning materials, notes and revision resources.",
-                        FontSize = 13,
-                        TextColor = Colors.White
-                    },
-                    button
-                }
+                header,
+                plusMenu
             }
         };
     }
 
-    private View BuildCreatePost()
+    // GLOWING PLUS ANIMATION
+
+    private async Task AnimatePlusButtonAsync()
     {
-        var button = new Button
+        while (animatePlus)
         {
-            Text = "＋  Add a post",
-            BackgroundColor = cardColor,
-            TextColor = Colors.White,
-            BorderColor = gold,
-            BorderWidth = 1,
-            CornerRadius = 10,
-            HeightRequest = 50
-        };
-
-        button.Clicked += async (s, e) =>
-        {
-            await Navigation.PushAsync(new CommunityPage());
-        };
-
-        return button;
+            try
+            {
+                await plusButton.ScaleTo(1.12, 650);
+                await plusButton.ScaleTo(1.0, 650);
+            }
+            catch
+            {
+                break;
+            }
+        }
     }
 
-    private View BuildPost(
-        string author,
-        string message,
-        string time)
+    // CUSTOM PLUS MENU
+
+    private VerticalStackLayout BuildPlusMenu()
     {
-        var likeButton = new Button
+        var menu = new VerticalStackLayout
         {
-            Text = "♡ Like",
-            BackgroundColor = Colors.Transparent,
+            BackgroundColor = Color.FromArgb("#1C263A"),
+            Padding = new Thickness(14),
+            Spacing = 7,
+            Margin = new Thickness(12, 3, 12, 10)
+        };
+
+        menu.Children.Add(new Label
+        {
+            Text = "CREATE SOMETHING",
+            FontSize = 12,
+            FontAttributes = FontAttributes.Bold,
             TextColor = gold,
-            FontSize = 14
-        };
+            Margin = new Thickness(4, 0, 0, 5)
+        });
 
-        likeButton.Clicked += async (s, e) =>
+        AddMenuOption(menu, "＋  Add Post", async () =>
+        {
+            await Navigation.PushAsync(
+                new CommunityPostPage());
+        });
+
+        AddMenuOption(menu, "▶  Reels", async () =>
         {
             await DisplayAlert(
-                "Like",
-                "Likes will be connected to the database.",
+                "Reels",
+                "The Reels screen will be added next.",
                 "OK");
-        };
+        });
 
-        var commentButton = new Button
-        {
-            Text = "Comment",
-            BackgroundColor = Colors.Transparent,
-            TextColor = Colors.White,
-            FontSize = 14
-        };
-
-        commentButton.Clicked += async (s, e) =>
+        AddMenuOption(menu, "▤  Documents", async () =>
         {
             await DisplayAlert(
-                "Comments",
-                "Comments will be connected next.",
+                "Documents",
+                "The Documents screen will be added next.",
                 "OK");
-        };
+        });
 
-        return new Frame
+        AddMenuOption(menu, "☷  Forum", async () =>
         {
-            BackgroundColor = cardColor,
-            BorderColor = Color.FromArgb("#344158"),
-            CornerRadius = 12,
-            Padding = 14,
-            HasShadow = false,
-            Content = new VerticalStackLayout
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new Label
-                    {
-                        Text = author,
-                        FontAttributes = FontAttributes.Bold,
-                        FontSize = 15,
-                        TextColor = Colors.White
-                    },
-                    new Label
-                    {
-                        Text = time,
-                        FontSize = 11,
-                        TextColor = Colors.LightGray
-                    },
-                    new Label
-                    {
-                        Text = message,
-                        FontSize = 14,
-                        TextColor = Colors.White
-                    },
-                    new BoxView
-                    {
-                        HeightRequest = 1,
-                        Color = Color.FromArgb("#344158")
-                    },
-                    new HorizontalStackLayout
-                    {
-                        Spacing = 15,
-                        Children =
-                        {
-                            likeButton,
-                            commentButton
-                        }
-                    }
-                }
-            }
-        };
+            await DisplayAlert(
+                "Forum",
+                "The Forum screen will be added next.",
+                "OK");
+        });
+
+        AddMenuOption(menu, "✎  Note", async () =>
+        {
+            await DisplayAlert(
+                "Notes",
+                "The Notes screen with selectable backgrounds will be added next.",
+                "OK");
+        });
+
+        return menu;
     }
 
-    private View BuildBottomNavigation()
+    private void AddMenuOption(
+        VerticalStackLayout menu,
+        string text,
+        Func<Task> action)
+    {
+        var button = new Button
+        {
+            Text = text,
+            FontSize = 15,
+            HorizontalTextAlignment = TextAlignment.Start,
+            BackgroundColor = cardColor,
+            TextColor = Colors.White,
+            CornerRadius = 9,
+            HeightRequest = 45,
+            Padding = new Thickness(12, 0)
+        };
+
+        button.Clicked += async (s, e) =>
+        {
+            plusMenu.IsVisible = false;
+            await action();
+        };
+
+        menu.Children.Add(button);
+    }
+
+    // TOP NAVIGATION
+
+    private View BuildTopNavigation()
     {
         var navigation = new Grid
         {
@@ -316,9 +317,9 @@ public class DashboardPage : ContentPage
         string[] names =
         {
             "Home",
-            "Community",
+            "Discover",
             "Messages",
-            "Notifications",
+            "Alerts",
             "Profile"
         };
 
@@ -338,7 +339,7 @@ public class DashboardPage : ContentPage
             var icon = new Label
             {
                 Text = icons[i],
-                FontSize = 27,
+                FontSize = 26,
                 FontAttributes = FontAttributes.Bold,
                 TextColor = gold,
                 HorizontalTextAlignment = TextAlignment.Center
@@ -356,7 +357,7 @@ public class DashboardPage : ContentPage
             var item = new VerticalStackLayout
             {
                 Spacing = 1,
-                Padding = new Thickness(0, 5),
+                Padding = new Thickness(0, 3),
                 HorizontalOptions = LayoutOptions.Fill,
                 VerticalOptions = LayoutOptions.Fill,
                 Children =
@@ -387,23 +388,572 @@ public class DashboardPage : ContentPage
         switch (section)
         {
             case "Home":
+                await LoadHomePostsAsync();
                 break;
 
-            case "Community":
-                await Navigation.PushAsync(new CommunityPage());
+            case "Discover":
+                await Navigation.PushAsync(
+                    new CommunityPage());
                 break;
 
             case "Messages":
-                await Navigation.PushAsync(new MessagesPage());
+                await Navigation.PushAsync(
+                    new MessagesPage());
                 break;
 
-            case "Notifications":
-                await Navigation.PushAsync(new NotificationsPage());
+            case "Alerts":
+                await Navigation.PushAsync(
+                    new NotificationsPage());
                 break;
 
             case "Profile":
-                await Navigation.PushAsync(new ProfilePage());
+                await Navigation.PushAsync(
+                    new ProfilePage());
                 break;
+        }
+    }
+
+    // HOME FEED
+
+    private View BuildHomeContent()
+    {
+        var feed = new VerticalStackLayout
+        {
+            Spacing = 13,
+            Padding = new Thickness(12, 12, 12, 25)
+        };
+
+        feed.Children.Add(new Label
+        {
+            Text = "Home",
+            FontSize = 25,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = Colors.White
+        });
+
+        feed.Children.Add(new Label
+        {
+            Text = "Connect. Learn. Grow.",
+            FontSize = 13,
+            TextColor = muted
+        });
+
+        feed.Children.Add(BuildLearningCentre());
+
+        feed.Children.Add(new Label
+        {
+            Text = "LATEST POSTS",
+            FontSize = 16,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = gold,
+            Margin = new Thickness(0, 8, 0, 0)
+        });
+
+        feed.Children.Add(postsContainer);
+
+        return new ScrollView
+        {
+            Content = feed
+        };
+    }
+
+    private View BuildLearningCentre()
+    {
+        var button = new Button
+        {
+            Text = "OPEN LEARNING CENTRE →",
+            BackgroundColor = gold,
+            TextColor = Colors.Black,
+            FontAttributes = FontAttributes.Bold,
+            CornerRadius = 9,
+            HeightRequest = 45
+        };
+
+        button.Clicked += async (s, e) =>
+        {
+            await DisplayAlert(
+                "Learning Centre",
+                "Learning Centre will be connected next.",
+                "OK");
+        };
+
+        return new Frame
+        {
+            BackgroundColor = cardColor,
+            BorderColor = gold,
+            CornerRadius = 12,
+            Padding = 14,
+            HasShadow = false,
+            Content = new VerticalStackLayout
+            {
+                Spacing = 9,
+                Children =
+                {
+                    new Label
+                    {
+                        Text = "📚 Learning Centre",
+                        FontSize = 18,
+                        FontAttributes = FontAttributes.Bold,
+                        TextColor = gold
+                    },
+                    new Label
+                    {
+                        Text = "Access learning materials, notes and revision resources.",
+                        FontSize = 13,
+                        TextColor = Colors.White
+                    },
+                    button
+                }
+            }
+        };
+    }
+
+    // LOAD REAL FIRESTORE POSTS
+
+    private async Task LoadHomePostsAsync()
+    {
+        if (isLoading)
+            return;
+
+        isLoading = true;
+
+        postsContainer.Children.Clear();
+
+        postsContainer.Children.Add(new ActivityIndicator
+        {
+            IsRunning = true,
+            Color = gold,
+            HorizontalOptions = LayoutOptions.Center
+        });
+
+        postsContainer.Children.Add(new Label
+        {
+            Text = "Loading posts...",
+            TextColor = muted,
+            HorizontalTextAlignment = TextAlignment.Center
+        });
+
+        try
+        {
+            List<CommunityPostItem> posts =
+                await postService.GetLatestPostsAsync();
+
+            postsContainer.Children.Clear();
+
+            if (posts.Count == 0)
+            {
+                postsContainer.Children.Add(new Label
+                {
+                    Text = "No posts yet. Be the first to share something!",
+                    TextColor = muted,
+                    FontSize = 14,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 25)
+                });
+
+                return;
+            }
+
+            foreach (CommunityPostItem post in posts)
+            {
+                postsContainer.Children.Add(
+                    BuildPost(post));
+            }
+        }
+        catch (Exception ex)
+        {
+            postsContainer.Children.Clear();
+
+            postsContainer.Children.Add(new Label
+            {
+                Text = "Could not load posts.",
+                TextColor = Color.FromArgb("#FF7777"),
+                FontSize = 15
+            });
+
+            postsContainer.Children.Add(new Label
+            {
+                Text = ex.Message,
+                TextColor = muted,
+                FontSize = 12
+            });
+
+            var retryButton = new Button
+            {
+                Text = "TRY AGAIN",
+                BackgroundColor = gold,
+                TextColor = Colors.Black
+            };
+
+            retryButton.Clicked += async (s, e) =>
+            {
+                await LoadHomePostsAsync();
+            };
+
+            postsContainer.Children.Add(retryButton);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    // BUILD EACH REAL POST
+
+    private View BuildPost(CommunityPostItem post)
+    {
+        var authorDetails = new VerticalStackLayout
+        {
+            Spacing = 3,
+            VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                new Label
+                {
+                    Text = string.IsNullOrWhiteSpace(post.Nickname)
+                        ? "ZENOVA Member"
+                        : post.Nickname,
+                    TextColor = Colors.White,
+                    FontSize = 15,
+                    FontAttributes = FontAttributes.Bold
+                },
+
+                new Label
+                {
+                    Text = post.InstitutionName +
+                           " · " + FormatTime(post.CreatedAt),
+                    TextColor = muted,
+                    FontSize = 11
+                }
+            }
+        };
+
+        View avatar;
+
+        if (!string.IsNullOrWhiteSpace(post.AuthorPhotoURL) &&
+            Uri.TryCreate(
+                post.AuthorPhotoURL,
+                UriKind.Absolute,
+                out Uri? photoUri))
+        {
+            avatar = new Image
+            {
+                Source = ImageSource.FromUri(photoUri),
+                WidthRequest = 44,
+                HeightRequest = 44,
+                Aspect = Aspect.AspectFill
+            };
+        }
+        else
+        {
+            avatar = new Label
+            {
+                Text = string.IsNullOrWhiteSpace(post.Nickname)
+                    ? "?"
+                    : post.Nickname.Substring(0, 1).ToUpper(),
+                FontSize = 19,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = navy,
+                HorizontalTextAlignment = TextAlignment.Center,
+                VerticalTextAlignment = TextAlignment.Center,
+                BackgroundColor = gold,
+                WidthRequest = 44,
+                HeightRequest = 44
+            };
+        }
+
+        var postHeader = new HorizontalStackLayout
+        {
+            Spacing = 10,
+            Children =
+            {
+                avatar,
+                authorDetails
+            }
+        };
+
+        var postContent = new VerticalStackLayout
+        {
+            Spacing = 10
+        };
+
+        if (!string.IsNullOrWhiteSpace(post.Text))
+        {
+            postContent.Children.Add(new Label
+            {
+                Text = post.Text,
+                FontSize = 14,
+                TextColor = Colors.White,
+                LineBreakMode = LineBreakMode.WordWrap,
+                Margin = new Thickness(0, 4)
+            });
+        }
+
+        // INLINE IMAGE AND DOCUMENT PREVIEWS
+
+        for (int i = 0; i < post.AttachmentUrls.Count; i++)
+        {
+            string url = post.AttachmentUrls[i];
+
+            string fileName =
+                i < post.AttachmentNames.Count
+                    ? post.AttachmentNames[i]
+                    : "Attachment";
+
+            string extension =
+                Path.GetExtension(fileName).ToLowerInvariant();
+
+            bool isImage = new[]
+            {
+                ".jpg", ".jpeg", ".png", ".webp"
+            }.Contains(extension);
+
+            if (!Uri.TryCreate(
+                url,
+                UriKind.Absolute,
+                out Uri? attachmentUri))
+            {
+                continue;
+            }
+
+            if (isImage)
+            {
+                Uri imageUri = attachmentUri;
+
+                var image = new Image
+                {
+                    Source = ImageSource.FromUri(imageUri),
+                    Aspect = Aspect.AspectFit,
+                    HorizontalOptions = LayoutOptions.Fill,
+                    HeightRequest = 270
+                };
+
+                var tap = new TapGestureRecognizer();
+
+                tap.Tapped += async (s, e) =>
+                {
+                    await Navigation.PushModalAsync(
+                        new PhotoViewerPage(imageUri));
+                };
+
+                image.GestureRecognizers.Add(tap);
+
+                postContent.Children.Add(image);
+            }
+            else
+            {
+                Uri documentUri = attachmentUri;
+
+                var documentButton = new Button
+                {
+                    Text = "📄  " + fileName + "  ·  Open",
+                    BackgroundColor = Color.FromArgb("#26354D"),
+                    TextColor = Colors.White,
+                    CornerRadius = 9
+                };
+
+                documentButton.Clicked += async (s, e) =>
+                {
+                    try
+                    {
+                        await Launcher.Default.OpenAsync(
+                            documentUri);
+                    }
+                    catch
+                    {
+                        await DisplayAlert(
+                            "Document",
+                            "Could not open this document.",
+                            "OK");
+                    }
+                };
+
+                postContent.Children.Add(documentButton);
+            }
+        }
+
+        // SHARED WEBSITE LINK
+
+        if (!string.IsNullOrWhiteSpace(post.Link) &&
+            Uri.TryCreate(
+                post.Link,
+                UriKind.Absolute,
+                out Uri? websiteUri))
+        {
+            Uri linkUri = websiteUri;
+
+            var linkButton = new Button
+            {
+                Text = "🔗 Open shared link",
+                BackgroundColor = Color.FromArgb("#26354D"),
+                TextColor = gold,
+                CornerRadius = 9
+            };
+
+            linkButton.Clicked += async (s, e) =>
+            {
+                try
+                {
+                    await Launcher.Default.OpenAsync(linkUri);
+                }
+                catch
+                {
+                    await DisplayAlert(
+                        "Link",
+                        "Could not open this link.",
+                        "OK");
+                }
+            };
+
+            postContent.Children.Add(linkButton);
+        }
+
+        var statistics = new HorizontalStackLayout
+        {
+            Spacing = 15,
+            Children =
+            {
+                new Label
+                {
+                    Text = post.LikesCount + " likes",
+                    TextColor = muted,
+                    FontSize = 12
+                },
+
+                new Label
+                {
+                    Text = post.CommentsCount + " comments",
+                    TextColor = muted,
+                    FontSize = 12
+                }
+            }
+        };
+
+        var actions = new HorizontalStackLayout
+        {
+            Spacing = 20,
+            Children =
+            {
+                new Label
+                {
+                    Text = "♡ Like",
+                    TextColor = gold,
+                    FontSize = 13
+                },
+                new Label
+                {
+                    Text = "Comment",
+                    TextColor = Colors.White,
+                    FontSize = 13
+                },
+                new Label
+                {
+                    Text = "Share",
+                    TextColor = Colors.White,
+                    FontSize = 13
+                }
+            }
+        };
+
+        var postCard = new VerticalStackLayout
+        {
+            Spacing = 11,
+            Padding = new Thickness(12),
+            Children =
+            {
+                postHeader,
+                postContent,
+                statistics,
+                new BoxView
+                {
+                    HeightRequest = 1,
+                    Color = Color.FromArgb("#344158")
+                },
+                actions
+            }
+        };
+
+        return new Frame
+        {
+            BackgroundColor = cardColor,
+            BorderColor = Color.FromArgb("#344158"),
+            CornerRadius = 12,
+            Padding = 0,
+            HasShadow = false,
+            Margin = new Thickness(0, 4),
+            Content = postCard
+        };
+    }
+
+    private string FormatTime(DateTimeOffset date)
+    {
+        if (date == DateTimeOffset.MinValue)
+            return "Recently";
+
+        TimeSpan difference =
+            DateTimeOffset.UtcNow - date.ToUniversalTime();
+
+        if (difference.TotalMinutes < 1)
+            return "Just now";
+
+        if (difference.TotalMinutes < 60)
+            return $"{(int)difference.TotalMinutes} min ago";
+
+        if (difference.TotalHours < 24)
+            return $"{(int)difference.TotalHours} hours ago";
+
+        if (difference.TotalDays < 7)
+            return $"{(int)difference.TotalDays} days ago";
+
+        return date.ToLocalTime().ToString("dd MMM yyyy");
+    }
+
+    // FULL-SCREEN PHOTO VIEWER
+
+    private class PhotoViewerPage : ContentPage
+    {
+        public PhotoViewerPage(Uri imageUri)
+        {
+            BackgroundColor = Colors.Black;
+
+            var closeButton = new Button
+            {
+                Text = "✕ Close",
+                TextColor = Colors.White,
+                BackgroundColor = Color.FromArgb("#26354D"),
+                HorizontalOptions = LayoutOptions.End
+            };
+
+            closeButton.Clicked += async (s, e) =>
+            {
+                await Navigation.PopModalAsync();
+            };
+
+            var image = new Image
+            {
+                Source = ImageSource.FromUri(imageUri),
+                Aspect = Aspect.AspectFit,
+                HorizontalOptions = LayoutOptions.Fill,
+                VerticalOptions = LayoutOptions.Fill
+            };
+
+            Content = new Grid
+            {
+                Padding = 12,
+                RowDefinitions =
+                {
+                    new RowDefinition(GridLength.Auto),
+                    new RowDefinition(GridLength.Star)
+                },
+                Children =
+                {
+                    closeButton,
+                    image
+                }
+            };
+
+            Grid.SetRow(closeButton, 0);
+            Grid.SetRow(image, 1);
         }
     }
 }
