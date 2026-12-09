@@ -1,11 +1,13 @@
 using Microsoft.Maui.Controls;
+using System;
+using System.Threading.Tasks;
 
 namespace MagungaHigh;
 
 public class MessagesPage : ContentPage
 {
     private readonly Color navy =
-        Color.FromArgb("#101820");
+        Color.FromArgb("#10182B");
 
     private readonly Color gold =
         Color.FromArgb("#D4AF37");
@@ -13,7 +15,11 @@ public class MessagesPage : ContentPage
     private readonly Color muted =
         Color.FromArgb("#AAB3C2");
 
-    private VerticalStackLayout chatList;
+    private readonly Color cardColor =
+        Color.FromArgb("#1C263A");
+
+    private VerticalStackLayout chatList = null!;
+    private VerticalStackLayout menuPanel = null!;
 
     public MessagesPage()
     {
@@ -25,17 +31,25 @@ public class MessagesPage : ContentPage
             Spacing = 0
         };
 
+        menuPanel = BuildCompactMenu();
+        menuPanel.IsVisible = false;
+        menuPanel.Opacity = 0;
+
         var menuButton = new Button
         {
             Text = "⋮",
-            FontSize = 29,
+            FontSize = 27,
             BackgroundColor = Colors.Transparent,
             TextColor = gold,
-            WidthRequest = 45,
-            HeightRequest = 45
+            WidthRequest = 42,
+            HeightRequest = 42,
+            Padding = 0
         };
 
-        menuButton.Clicked += ShowMenu;
+        menuButton.Clicked += async (s, e) =>
+        {
+            await ToggleMenuAsync();
+        };
 
         var header = new Grid
         {
@@ -44,13 +58,14 @@ public class MessagesPage : ContentPage
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto)
             },
-            Padding = new Thickness(16, 12)
+            Padding = new Thickness(14, 8),
+            BackgroundColor = navy
         };
 
         header.Add(new Label
         {
             Text = "Messages",
-            FontSize = 27,
+            FontSize = 25,
             FontAttributes = FontAttributes.Bold,
             TextColor = Colors.White,
             VerticalOptions = LayoutOptions.Center
@@ -59,82 +74,153 @@ public class MessagesPage : ContentPage
         header.Add(menuButton);
         Grid.SetColumn(menuButton, 1);
 
-        Content = new VerticalStackLayout
+        var menuArea = new Grid
         {
-            Spacing = 0,
+            Padding = new Thickness(0, 0, 12, 5),
+            BackgroundColor = navy
+        };
+
+        menuArea.Add(menuPanel);
+        menuPanel.HorizontalOptions = LayoutOptions.End;
+
+        var chatScroll = new ScrollView
+        {
+            Content = chatList
+        };
+
+        Content = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Star)
+            },
             Children =
             {
                 header,
-
+                menuArea,
                 new BoxView
                 {
                     HeightRequest = 1,
-                    Color = Color.FromArgb("#263343")
+                    Color = Color.FromArgb("#26354D")
                 },
-
-                new ScrollView
-                {
-                    Content = chatList
-                }
+                chatScroll
             }
         };
+
+        Grid.SetRow(header, 0);
+        Grid.SetRow(menuArea, 1);
+
+        var divider = ((Grid)Content).Children[2];
+        Grid.SetRow(divider, 2);
+
+        Grid.SetRow(chatScroll, 3);
     }
 
-    private void ShowMenu(object? sender, EventArgs e)
+    // COMPACT NAVY POPUP
+
+    private VerticalStackLayout BuildCompactMenu()
     {
-        string[] options =
+        var panel = new VerticalStackLayout
         {
-            "New Group Chat",
-            "Blocked Accounts",
-            "Muted Accounts",
-            "Archived Chats"
+            WidthRequest = 195,
+            Spacing = 2,
+            Padding = new Thickness(7),
+            BackgroundColor = cardColor
         };
 
-        DisplayActionSheet(
-            "Messages Options",
-            "Cancel",
-            null,
-            options
-        ).ContinueWith(async result =>
+        AddMenuItem(
+            panel,
+            "＋  New Group Chat",
+            async () =>
+            {
+                await ShowFeature(
+                    "New Group Chat",
+                    "Create a group and invite members.");
+            });
+
+        AddMenuItem(
+            panel,
+            "Blocked Accounts",
+            async () =>
+            {
+                await ShowFeature(
+                    "Blocked Accounts",
+                    "Your blocked accounts will appear here.");
+            });
+
+        AddMenuItem(
+            panel,
+            "Muted Accounts",
+            async () =>
+            {
+                await ShowFeature(
+                    "Muted Accounts",
+                    "Your muted conversations will appear here.");
+            });
+
+        AddMenuItem(
+            panel,
+            "Archived Chats",
+            async () =>
+            {
+                await ShowFeature(
+                    "Archived Chats",
+                    "Your archived conversations will appear here.");
+            });
+
+        return panel;
+    }
+
+    private void AddMenuItem(
+        VerticalStackLayout panel,
+        string title,
+        Func<Task> action)
+    {
+        var button = new Button
         {
-            string selected = result.Result ?? "";
+            Text = title,
+            FontSize = 12,
+            HeightRequest = 34,
+            Padding = new Thickness(9, 0),
+            HorizontalTextAlignment = TextAlignment.Start,
+            BackgroundColor = Colors.Transparent,
+            TextColor = Colors.White,
+            CornerRadius = 5
+        };
 
-            await MainThread.InvokeOnMainThreadAsync(
-                async () =>
-                {
-                    switch (selected)
-                    {
-                        case "New Group Chat":
-                            await ShowFeature(
-                                "New Group Chat",
-                                "Create a group and invite students."
-                            );
-                            break;
+        button.Clicked += async (s, e) =>
+        {
+            menuPanel.IsVisible = false;
+            menuPanel.Opacity = 0;
 
-                        case "Blocked Accounts":
-                            await ShowFeature(
-                                "Blocked Accounts",
-                                "Your blocked accounts will appear here."
-                            );
-                            break;
+            await action();
+        };
 
-                        case "Muted Accounts":
-                            await ShowFeature(
-                                "Muted Accounts",
-                                "Your muted conversations will appear here."
-                            );
-                            break;
+        panel.Children.Add(button);
 
-                        case "Archived Chats":
-                            await ShowFeature(
-                                "Archived Chats",
-                                "Your archived conversations will appear here."
-                            );
-                            break;
-                    }
-                }
-            );
+        panel.Children.Add(new BoxView
+        {
+            HeightRequest = 1,
+            Color = Color.FromArgb("#344158"),
+            Margin = new Thickness(5, 0)
         });
+    }
+
+    private async Task ToggleMenuAsync()
+    {
+        if (menuPanel.IsVisible)
+        {
+            await menuPanel.FadeTo(0, 120);
+            menuPanel.IsVisible = false;
+        }
+        else
+        {
+            menuPanel.IsVisible = true;
+            await menuPanel.FadeTo(1, 150);
+        }
     }
 
     private async Task ShowFeature(
@@ -143,6 +229,8 @@ public class MessagesPage : ContentPage
     {
         await DisplayAlert(title, message, "OK");
     }
+
+    // CHAT LIST
 
     public void AddChat(
         string name,
@@ -159,8 +247,8 @@ public class MessagesPage : ContentPage
             FontAttributes = FontAttributes.Bold,
             TextColor = navy,
             BackgroundColor = gold,
-            WidthRequest = 50,
-            HeightRequest = 50,
+            WidthRequest = 48,
+            HeightRequest = 48,
             HorizontalTextAlignment = TextAlignment.Center,
             VerticalTextAlignment = TextAlignment.Center
         };
@@ -218,7 +306,7 @@ public class MessagesPage : ContentPage
 
         var row = new Grid
         {
-            Padding = new Thickness(14, 13),
+            Padding = new Thickness(14, 12),
             ColumnDefinitions =
             {
                 new ColumnDefinition(GridLength.Auto),
@@ -239,8 +327,7 @@ public class MessagesPage : ContentPage
             await DisplayAlert(
                 name,
                 "The chat conversation will be connected next.",
-                "OK"
-            );
+                "OK");
         };
 
         row.GestureRecognizers.Add(tap);
@@ -250,8 +337,8 @@ public class MessagesPage : ContentPage
         chatList.Children.Add(new BoxView
         {
             HeightRequest = 1,
-            Color = Color.FromArgb("#263343"),
-            Margin = new Thickness(76, 0, 0, 0)
+            Color = Color.FromArgb("#26354D"),
+            Margin = new Thickness(74, 0, 0, 0)
         });
     }
 }
