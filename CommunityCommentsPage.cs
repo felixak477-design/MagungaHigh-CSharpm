@@ -11,7 +11,8 @@ using System.Threading.Tasks;
 
 namespace MagungaHigh;
 
-public class CommunityCommentsPage : ContentPage
+// INLINE COMMENTS PANEL
+public class CommunityCommentsPanel : ContentView
 {
     private readonly Color navy = Color.FromArgb("#10182B");
     private readonly Color gold = Color.FromArgb("#D4AF37");
@@ -26,18 +27,27 @@ public class CommunityCommentsPage : ContentPage
     private readonly VerticalStackLayout attachmentsContainer;
     private readonly Entry commentEntry;
     private readonly Button sendButton;
+    private readonly Button seeMoreButton;
 
     private readonly List<PendingAttachment> pendingAttachments = new();
+    private List<CommunityCommentItem> loadedComments = new();
+
+    private readonly Func<Task>? onCommentsChanged;
 
     private bool isLoading;
     private bool isSending;
+    private bool isInitialized;
+    private bool showAllComments;
 
-    public CommunityCommentsPage(CommunityPostItem post)
+    public CommunityCommentsPanel(
+        CommunityPostItem post,
+        Func<Task>? onCommentsChanged = null)
     {
         this.post = post;
+        this.onCommentsChanged = onCommentsChanged;
 
-        Title = "Comments";
         BackgroundColor = navy;
+        IsVisible = false;
 
         commentsContainer = new VerticalStackLayout
         {
@@ -66,6 +76,23 @@ public class CommunityCommentsPage : ContentPage
             FontAttributes = FontAttributes.Bold,
             CornerRadius = 9,
             WidthRequest = 90
+        };
+
+        seeMoreButton = new Button
+        {
+            Text = "SEE MORE COMMENTS",
+            BackgroundColor = cardColor,
+            TextColor = gold,
+            CornerRadius = 8,
+            FontAttributes = FontAttributes.Bold,
+            FontSize = 12,
+            HorizontalOptions = LayoutOptions.Fill
+        };
+
+        seeMoreButton.Clicked += (s, e) =>
+        {
+            showAllComments = true;
+            RenderLoadedComments();
         };
 
         var photoButton = new Button
@@ -122,58 +149,50 @@ public class CommunityCommentsPage : ContentPage
             }
         };
 
-        var pageLayout = new Grid
+        Content = new VerticalStackLayout
         {
-            RowDefinitions =
+            Spacing = 12,
+            Padding = new Thickness(10, 12),
+            Children =
             {
-                new RowDefinition(GridLength.Star),
-                new RowDefinition(GridLength.Auto)
-            }
-        };
-
-        var commentsScroll = new ScrollView
-        {
-            Content = new VerticalStackLayout
-            {
-                Padding = 12,
-                Spacing = 12,
-                Children =
+                new BoxView
                 {
-                    new Label
-                    {
-                        Text = "COMMENTS",
-                        TextColor = gold,
-                        FontSize = 18,
-                        FontAttributes = FontAttributes.Bold
-                    },
-                    new Label
-                    {
-                        Text = post.Nickname + "'s post",
-                        TextColor = muted,
-                        FontSize = 12
-                    },
-                    commentsContainer
-                }
+                    HeightRequest = 1,
+                    BackgroundColor = Color.FromArgb("#344158")
+                },
+                new Label
+                {
+                    Text = "COMMENTS",
+                    TextColor = gold,
+                    FontSize = 15,
+                    FontAttributes = FontAttributes.Bold
+                },
+                commentsContainer,
+                seeMoreButton,
+                composer
             }
         };
 
-        pageLayout.Add(commentsScroll);
-        Grid.SetRow(commentsScroll, 0);
-
-        pageLayout.Add(composer);
-        Grid.SetRow(composer, 1);
-
-        Content = pageLayout;
+        seeMoreButton.IsVisible = false;
     }
 
-    protected override async void OnAppearing()
+    // CALL THIS WHEN THE COMMENTS PANEL IS FIRST OPENED
+    public async Task InitializeAsync()
     {
-        base.OnAppearing();
+        if (isInitialized)
+            return;
+
+        isInitialized = true;
+        await LoadCommentsAsync();
+    }
+
+    // RELOAD COMMENTS WITHOUT RELOADING THE FEED
+    public async Task RefreshCommentsAsync()
+    {
         await LoadCommentsAsync();
     }
 
     // LOAD COMMENTS
-
     private async Task LoadCommentsAsync()
     {
         if (isLoading)
@@ -181,6 +200,7 @@ public class CommunityCommentsPage : ContentPage
 
         isLoading = true;
         commentsContainer.Children.Clear();
+        seeMoreButton.IsVisible = false;
 
         commentsContainer.Children.Add(new ActivityIndicator
         {
@@ -191,29 +211,16 @@ public class CommunityCommentsPage : ContentPage
 
         try
         {
-            List<CommunityCommentItem> comments =
+            loadedComments =
                 await postService.GetCommentsAsync(post.PostId);
 
-            commentsContainer.Children.Clear();
+            if (loadedComments == null)
+                loadedComments = new List<CommunityCommentItem>();
 
-            if (comments.Count == 0)
-            {
-                commentsContainer.Children.Add(new Label
-                {
-                    Text = "No comments yet. Start the conversation.",
-                    TextColor = muted,
-                    HorizontalTextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(0, 25)
-                });
+            RenderLoadedComments();
 
-                return;
-            }
-
-            foreach (CommunityCommentItem comment in comments)
-            {
-                commentsContainer.Children.Add(
-                    BuildComment(comment));
-            }
+            if (onCommentsChanged != null)
+                await onCommentsChanged();
         }
         catch (Exception ex)
         {
@@ -244,8 +251,51 @@ public class CommunityCommentsPage : ContentPage
         }
     }
 
-    // BUILD COMMENT CARD
+    // SHOW FIRST FIVE COMMENTS, THEN ALLOW EXPANSION
+    private void RenderLoadedComments()
+    {
+        commentsContainer.Children.Clear();
 
+        if (loadedComments.Count == 0)
+        {
+            commentsContainer.Children.Add(new Label
+            {
+                Text = "No comments yet. Start the conversation.",
+                TextColor = muted,
+                HorizontalTextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, 15)
+            });
+
+            seeMoreButton.IsVisible = false;
+            return;
+        }
+
+        int visibleCount = showAllComments
+            ? loadedComments.Count
+            : Math.Min(5, loadedComments.Count);
+
+        for (int i = 0; i < visibleCount; i++)
+        {
+            commentsContainer.Children.Add(
+                BuildComment(loadedComments[i]));
+        }
+
+        int remaining = loadedComments.Count - visibleCount;
+
+        if (!showAllComments && remaining > 0)
+        {
+            seeMoreButton.Text =
+                $"SEE MORE COMMENTS ({remaining})";
+
+            seeMoreButton.IsVisible = true;
+        }
+        else
+        {
+            seeMoreButton.IsVisible = false;
+        }
+    }
+
+    // BUILD COMMENT CARD
     private View BuildComment(CommunityCommentItem comment)
     {
         var layout = new VerticalStackLayout
@@ -321,10 +371,9 @@ public class CommunityCommentsPage : ContentPage
                     }
                     catch
                     {
-                        await DisplayAlert(
+                        await ShowAlertAsync(
                             "Image",
-                            "Could not open this image.",
-                            "OK");
+                            "Could not open this image.");
                     }
                 };
 
@@ -350,10 +399,9 @@ public class CommunityCommentsPage : ContentPage
                     }
                     catch
                     {
-                        await DisplayAlert(
+                        await ShowAlertAsync(
                             "Document",
-                            "Could not open this document.",
-                            "OK");
+                            "Could not open this document.");
                     }
                 };
 
@@ -373,15 +421,13 @@ public class CommunityCommentsPage : ContentPage
     }
 
     // PICK PHOTO
-
     private async Task PickPhotoAsync()
     {
         if (pendingAttachments.Count >= 5)
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "Attachment limit",
-                "A comment can have up to 5 attachments.",
-                "OK");
+                "A comment can have up to 5 attachments.");
             return;
         }
 
@@ -397,23 +443,18 @@ public class CommunityCommentsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(
-                "Photo",
-                ex.Message,
-                "OK");
+            await ShowAlertAsync("Photo", ex.Message);
         }
     }
 
     // PICK DOCUMENTS
-
     private async Task PickDocumentsAsync()
     {
         if (pendingAttachments.Count >= 5)
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "Attachment limit",
-                "A comment can have up to 5 attachments.",
-                "OK");
+                "A comment can have up to 5 attachments.");
             return;
         }
 
@@ -438,15 +479,11 @@ public class CommunityCommentsPage : ContentPage
         }
         catch (Exception ex)
         {
-            await DisplayAlert(
-                "Documents",
-                ex.Message,
-                "OK");
+            await ShowAlertAsync("Documents", ex.Message);
         }
     }
 
     // READ AND VALIDATE SELECTED FILE
-
     private async Task AddPendingFileAsync(
         FileResult file,
         bool isImage)
@@ -470,19 +507,17 @@ public class CommunityCommentsPage : ContentPage
 
         if (isImage && !imageExtensions.Contains(extension))
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "Unsupported image",
-                "Choose JPG, PNG or WebP images.",
-                "OK");
+                "Choose JPG, PNG or WebP images.");
             return;
         }
 
         if (!isImage && !documentExtensions.Contains(extension))
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "Unsupported document",
-                "This document format is not supported.",
-                "OK");
+                "This document format is not supported.");
             return;
         }
 
@@ -498,10 +533,9 @@ public class CommunityCommentsPage : ContentPage
 
         if (data.Length > 10 * 1024 * 1024)
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "File too large",
-                "Each attachment must be 10 MB or smaller.",
-                "OK");
+                "Each attachment must be 10 MB or smaller.");
             return;
         }
 
@@ -516,7 +550,6 @@ public class CommunityCommentsPage : ContentPage
     }
 
     // SHOW SELECTED FILES
-
     private void RefreshAttachmentPreview()
     {
         attachmentsContainer.Children.Clear();
@@ -536,8 +569,11 @@ public class CommunityCommentsPage : ContentPage
 
             removeButton.Clicked += (s, e) =>
             {
-                pendingAttachments.RemoveAt(index);
-                RefreshAttachmentPreview();
+                if (index < pendingAttachments.Count)
+                {
+                    pendingAttachments.RemoveAt(index);
+                    RefreshAttachmentPreview();
+                }
             };
 
             attachmentsContainer.Children.Add(
@@ -561,7 +597,6 @@ public class CommunityCommentsPage : ContentPage
     }
 
     // SEND COMMENT
-
     private async Task SendCommentAsync()
     {
         if (isSending)
@@ -572,10 +607,9 @@ public class CommunityCommentsPage : ContentPage
         if (string.IsNullOrWhiteSpace(text) &&
             pendingAttachments.Count == 0)
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "Empty comment",
-                "Write something or attach a file.",
-                "OK");
+                "Write something or attach a file.");
             return;
         }
 
@@ -613,20 +647,35 @@ public class CommunityCommentsPage : ContentPage
             pendingAttachments.Clear();
             RefreshAttachmentPreview();
 
+            // Keep the expanded state if the user had opened all comments.
             await LoadCommentsAsync();
+
+            if (onCommentsChanged != null)
+                await onCommentsChanged();
         }
         catch (Exception ex)
         {
-            await DisplayAlert(
+            await ShowAlertAsync(
                 "Comment failed",
-                ex.Message,
-                "OK");
+                ex.Message);
         }
         finally
         {
             isSending = false;
             sendButton.IsEnabled = true;
             sendButton.Text = "SEND";
+        }
+    }
+
+    private async Task ShowAlertAsync(
+        string title,
+        string message)
+    {
+        Page? page = Application.Current?.MainPage;
+
+        if (page != null)
+        {
+            await page.DisplayAlert(title, message, "OK");
         }
     }
 
@@ -658,5 +707,33 @@ public class CommunityCommentsPage : ContentPage
         public string Name { get; set; } = "";
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public bool IsImage { get; set; }
+    }
+}
+
+// COMPATIBILITY PAGE FOR ANY EXISTING PAGE-BASED REFERENCES
+public class CommunityCommentsPage : ContentPage
+{
+    private readonly CommunityCommentsPanel panel;
+
+    public CommunityCommentsPage(CommunityPostItem post)
+    {
+        Title = "Comments";
+        BackgroundColor = Color.FromArgb("#10182B");
+
+        panel = new CommunityCommentsPanel(post)
+        {
+            IsVisible = true
+        };
+
+        Content = new ScrollView
+        {
+            Content = panel
+        };
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        await panel.InitializeAsync();
     }
 }
