@@ -1,11 +1,20 @@
 
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.ApplicationModel.Communication;
+using Microsoft.Maui.Storage;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
+
+#if ANDROID
+using Android.Content;
+using Android.Provider;
+#endif
 
 namespace MagungaHigh;
 
@@ -22,12 +31,20 @@ public class DashboardPage : ContentPage
     private readonly Button plusButton;
     private readonly VerticalStackLayout plusMenu;
 
+    private readonly Frame toastFrame;
+    private readonly Label toastLabel;
+
     private ScrollView? homeScrollView;
     private double savedScrollY;
     private bool preserveFeedPosition;
 
     private bool isLoading;
     private bool animatePlus;
+
+    private CancellationTokenSource? toastCancellation;
+
+    private const string SuperAdminEmail =
+        "felixak477@gmail.com";
 
     public DashboardPage()
     {
@@ -80,6 +97,31 @@ public class DashboardPage : ContentPage
                 await plusMenu.FadeTo(1, 180);
         };
 
+        toastLabel = new Label
+        {
+            Text = "",
+            TextColor = Colors.White,
+            FontSize = 13,
+            FontAttributes = FontAttributes.Bold,
+            HorizontalTextAlignment = TextAlignment.Center
+        };
+
+        toastFrame = new Frame
+        {
+            BackgroundColor = Color.FromArgb("#26354D"),
+            BorderColor = gold,
+            CornerRadius = 20,
+            Padding = new Thickness(18, 11),
+            HasShadow = true,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Start,
+            Margin = new Thickness(15, 135, 15, 0),
+            Opacity = 0,
+            IsVisible = false,
+            InputTransparent = true,
+            Content = toastLabel
+        };
+
         var mainLayout = new Grid
         {
             RowDefinitions =
@@ -103,7 +145,12 @@ public class DashboardPage : ContentPage
         mainLayout.Add(content);
         Grid.SetRow(content, 2);
 
-        Content = mainLayout;
+        var root = new Grid();
+
+        root.Children.Add(mainLayout);
+        root.Children.Add(toastFrame);
+
+        Content = root;
     }
 
     protected override async void OnAppearing()
@@ -136,7 +183,38 @@ public class DashboardPage : ContentPage
     protected override void OnDisappearing()
     {
         animatePlus = false;
+        toastCancellation?.Cancel();
+
         base.OnDisappearing();
+    }
+
+    // TEMPORARY TOAST MESSAGE
+    private async Task ShowToastAsync(string message)
+    {
+        toastCancellation?.Cancel();
+        toastCancellation?.Dispose();
+
+        toastCancellation = new CancellationTokenSource();
+        CancellationToken token = toastCancellation.Token;
+
+        toastLabel.Text = message;
+        toastFrame.IsVisible = true;
+        toastFrame.Opacity = 0;
+
+        await toastFrame.FadeTo(1, 180);
+
+        try
+        {
+            await Task.Delay(1700, token);
+
+            await toastFrame.FadeTo(0, 250);
+            toastFrame.IsVisible = false;
+        }
+        catch (TaskCanceledException)
+        {
+            toastFrame.Opacity = 0;
+            toastFrame.IsVisible = false;
+        }
     }
 
     private View BuildHeader()
@@ -801,6 +879,20 @@ public class DashboardPage : ContentPage
             VerticalTextAlignment = TextAlignment.Center
         };
 
+        // INLINE COMMENTS PANEL
+        var commentsPanel = new CommunityCommentsPanel(
+            post,
+            async () =>
+            {
+                await RefreshPostActivityAsync(
+                    post.PostId,
+                    likesLabel,
+                    commentsLabel,
+                    likeButton);
+            });
+
+        commentsPanel.IsVisible = false;
+
         likeButton.Clicked += async (s, e) =>
         {
             if (!likeButton.IsEnabled)
@@ -818,12 +910,10 @@ public class DashboardPage : ContentPage
                     commentsLabel,
                     likeButton);
 
-                await DisplayAlert(
-                    "Like",
+                await ShowToastAsync(
                     liked
-                        ? "You liked this post."
-                        : "You removed your like.",
-                    "OK");
+                        ? "You liked this post"
+                        : "Like removed");
             }
             catch (Exception ex)
             {
@@ -844,14 +934,24 @@ public class DashboardPage : ContentPage
 
             try
             {
-                await Navigation.PushAsync(
-                    new CommunityCommentsPage(post));
+                bool opening = !commentsPanel.IsVisible;
 
-                await RefreshPostActivityAsync(
-                    post.PostId,
-                    likesLabel,
-                    commentsLabel,
-                    likeButton);
+                if (opening)
+                {
+                    commentsPanel.IsVisible = true;
+                    commentsPanel.Opacity = 0;
+
+                    await commentsPanel.InitializeAsync();
+                    await commentsPanel.FadeTo(1, 180);
+
+                    commentButton.Text = "Hide comments";
+                }
+                else
+                {
+                    await commentsPanel.FadeTo(0, 120);
+                    commentsPanel.IsVisible = false;
+                    commentButton.Text = "Comment";
+                }
             }
             catch (Exception ex)
             {
@@ -891,7 +991,8 @@ public class DashboardPage : ContentPage
                     HeightRequest = 1,
                     Color = Color.FromArgb("#344158")
                 },
-                actions
+                actions,
+                commentsPanel
             }
         };
 
@@ -976,24 +1077,61 @@ public class DashboardPage : ContentPage
         return date.ToLocalTime().ToString("dd MMM yyyy");
     }
 
+    // FULL IMAGE VIEWER
     private class PhotoViewerPage : ContentPage
     {
+        private static readonly HttpClient http = new();
+
+        private readonly Uri imageUri;
+
+        private readonly Button downloadButton;
+        private readonly Button reportButton;
+
+        private bool isDownloading;
+        private bool isReporting;
+
         public PhotoViewerPage(Uri imageUri)
         {
+            this.imageUri = imageUri;
+
             BackgroundColor = Colors.Black;
+            NavigationPage.SetHasNavigationBar(this, false);
+
+            downloadButton = new Button
+            {
+                Text = "↓ Download",
+                BackgroundColor = Color.FromArgb("#26354D"),
+                TextColor = Colors.White,
+                CornerRadius = 9,
+                HorizontalOptions = LayoutOptions.Fill
+            };
+
+            reportButton = new Button
+            {
+                Text = "⚑ Report",
+                BackgroundColor = Color.FromArgb("#542D39"),
+                TextColor = Colors.White,
+                CornerRadius = 9,
+                HorizontalOptions = LayoutOptions.Fill
+            };
 
             var closeButton = new Button
             {
                 Text = "✕ Close",
-                TextColor = Colors.White,
                 BackgroundColor = Color.FromArgb("#26354D"),
-                HorizontalOptions = LayoutOptions.End
+                TextColor = Colors.White,
+                CornerRadius = 9,
+                HorizontalOptions = LayoutOptions.Fill
             };
 
+            downloadButton.Clicked += async (s, e) =>
+                await DownloadImageAsync();
+
+            reportButton.Clicked += async (s, e) =>
+                await ReportImageAsync();
+
             closeButton.Clicked += async (s, e) =>
-            {
                 await Navigation.PopModalAsync();
-            };
 
             var image = new Image
             {
@@ -1002,6 +1140,27 @@ public class DashboardPage : ContentPage
                 HorizontalOptions = LayoutOptions.Fill,
                 VerticalOptions = LayoutOptions.Fill
             };
+
+            var buttons = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star)
+                },
+                ColumnSpacing = 7,
+                Children =
+                {
+                    downloadButton,
+                    reportButton,
+                    closeButton
+                }
+            };
+
+            Grid.SetColumn(downloadButton, 0);
+            Grid.SetColumn(reportButton, 1);
+            Grid.SetColumn(closeButton, 2);
 
             Content = new Grid
             {
@@ -1013,13 +1172,231 @@ public class DashboardPage : ContentPage
                 },
                 Children =
                 {
-                    closeButton,
+                    buttons,
                     image
                 }
             };
 
-            Grid.SetRow(closeButton, 0);
+            Grid.SetRow(buttons, 0);
             Grid.SetRow(image, 1);
+        }
+
+        // DOWNLOAD TO ANDROID GALLERY
+        private async Task DownloadImageAsync()
+        {
+            if (isDownloading)
+                return;
+
+            isDownloading = true;
+            downloadButton.IsEnabled = false;
+            downloadButton.Text = "Downloading...";
+
+            try
+            {
+                using HttpResponseMessage response =
+                    await http.GetAsync(imageUri);
+
+                response.EnsureSuccessStatusCode();
+
+                byte[] bytes =
+                    await response.Content.ReadAsByteArrayAsync();
+
+                if (bytes.Length == 0)
+                    throw new Exception("The image is empty.");
+
+                string mimeType =
+                    response.Content.Headers.ContentType?.MediaType
+                    ?? "image/jpeg";
+
+                string extension = mimeType switch
+                {
+                    "image/png" => ".png",
+                    "image/webp" => ".webp",
+                    "image/gif" => ".gif",
+                    _ => ".jpg"
+                };
+
+                string fileName =
+                    "MagungaHigh_" +
+                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
+                    extension;
+
+#if ANDROID
+                await SaveToAndroidGalleryAsync(
+                    bytes,
+                    fileName,
+                    mimeType);
+#else
+                string path = Path.Combine(
+                    FileSystem.CacheDirectory,
+                    fileName);
+
+                await File.WriteAllBytesAsync(path, bytes);
+
+                await Share.Default.RequestAsync(
+                    new ShareFileRequest
+                    {
+                        Title = "Save image",
+                        File = new ShareFile(path)
+                    });
+#endif
+
+                await DisplayAlert(
+                    "Download complete",
+                    "The image has been saved to Pictures/MagungaHigh.",
+                    "OK");
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert(
+                    "Download failed",
+                    ex.Message,
+                    "OK");
+            }
+            finally
+            {
+                isDownloading = false;
+                downloadButton.IsEnabled = true;
+                downloadButton.Text = "↓ Download";
+            }
+        }
+
+#if ANDROID
+        private static async Task SaveToAndroidGalleryAsync(
+            byte[] bytes,
+            string fileName,
+            string mimeType)
+        {
+            var context = Android.App.Application.Context;
+            var resolver = context.ContentResolver;
+
+            var values = new ContentValues();
+            values.Put("display_name", fileName);
+            values.Put("mime_type", mimeType);
+
+            if (Android.OS.Build.VERSION.SdkInt >=
+                Android.OS.BuildVersionCodes.Q)
+            {
+                values.Put(
+                    "relative_path",
+                    "Pictures/MagungaHigh");
+            }
+
+            Android.Net.Uri? imageCollection =
+                MediaStore.Images.Media.ExternalContentUri;
+
+            Android.Net.Uri? imageUri =
+                resolver.Insert(imageCollection, values);
+
+            if (imageUri == null)
+                throw new Exception("Android could not create the gallery file.");
+
+            try
+            {
+                using Stream? output =
+                    resolver.OpenOutputStream(imageUri);
+
+                if (output == null)
+                    throw new Exception("Could not open the gallery file.");
+
+                await output.WriteAsync(bytes, 0, bytes.Length);
+                await output.FlushAsync();
+            }
+            catch
+            {
+                resolver.Delete(imageUri, null, null);
+                throw;
+            }
+        }
+#endif
+
+        // REPORT IMAGE BY EMAIL
+        private async Task ReportImageAsync()
+        {
+            if (isReporting)
+                return;
+
+            isReporting = true;
+            reportButton.IsEnabled = false;
+            reportButton.Text = "Preparing...";
+
+            string? attachmentPath = null;
+
+            try
+            {
+                using HttpResponseMessage response =
+                    await http.GetAsync(imageUri);
+
+                response.EnsureSuccessStatusCode();
+
+                byte[] bytes =
+                    await response.Content.ReadAsByteArrayAsync();
+
+                if (bytes.Length == 0)
+                    throw new Exception("The image could not be downloaded.");
+
+                string mimeType =
+                    response.Content.Headers.ContentType?.MediaType
+                    ?? "image/jpeg";
+
+                string extension = mimeType switch
+                {
+                    "image/png" => ".png",
+                    "image/webp" => ".webp",
+                    "image/gif" => ".gif",
+                    _ => ".jpg"
+                };
+
+                attachmentPath = Path.Combine(
+                    FileSystem.CacheDirectory,
+                    "MagungaHigh_Report_" +
+                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
+                    extension);
+
+                await File.WriteAllBytesAsync(
+                    attachmentPath,
+                    bytes);
+
+                var message = new EmailMessage
+                {
+                    Subject = "Magunga High image report",
+                    Body =
+                        "Hello Superadmin,\n\n" +
+                        "I would like to report this image from the Magunga High community feed.\n\n" +
+                        "Image URL:\n" + imageUri.AbsoluteUri +
+                        "\n\nPlease review this image.\n\n" +
+                        "Sent from the Magunga High app.",
+                    To = new List<string>
+                    {
+                        "felixak477@gmail.com"
+                    }
+                };
+
+                message.Attachments.Add(
+                    new EmailAttachment(attachmentPath));
+
+                await Email.Default.ComposeAsync(message);
+            }
+            catch (FeatureNotSupportedException)
+            {
+                await DisplayAlert(
+                    "Email unavailable",
+                    "This phone does not have a compatible email app configured.",
+                    "OK");
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert(
+                    "Report",
+                    "Could not prepare the report.\n" + ex.Message,
+                    "OK");
+            }
+            finally
+            {
+                isReporting = false;
+                reportButton.IsEnabled = true;
+                reportButton.Text = "⚑ Report";
+            }
         }
     }
 }
