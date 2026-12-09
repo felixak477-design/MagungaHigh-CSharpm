@@ -6,17 +6,10 @@ namespace MagungaHigh;
 
 public class MessagesPage : ContentPage
 {
-    private readonly Color navy =
-        Color.FromArgb("#10182B");
-
-    private readonly Color gold =
-        Color.FromArgb("#D4AF37");
-
-    private readonly Color muted =
-        Color.FromArgb("#AAB3C2");
-
-    private readonly Color cardColor =
-        Color.FromArgb("#1C263A");
+    private readonly Color navy = Color.FromArgb("#10182B");
+    private readonly Color gold = Color.FromArgb("#D4AF37");
+    private readonly Color muted = Color.FromArgb("#AAB3C2");
+    private readonly Color cardColor = Color.FromArgb("#1C263A");
 
     private VerticalStackLayout chatList = null!;
     private VerticalStackLayout menuPanel = null!;
@@ -62,15 +55,16 @@ public class MessagesPage : ContentPage
             BackgroundColor = navy
         };
 
-        header.Add(new Label
+        var headerTitle = new Label
         {
             Text = "Messages",
             FontSize = 25,
             FontAttributes = FontAttributes.Bold,
             TextColor = Colors.White,
             VerticalOptions = LayoutOptions.Center
-        });
+        };
 
+        header.Add(headerTitle);
         header.Add(menuButton);
         Grid.SetColumn(menuButton, 1);
 
@@ -88,7 +82,13 @@ public class MessagesPage : ContentPage
             Content = chatList
         };
 
-        Content = new Grid
+        var divider = new BoxView
+        {
+            HeightRequest = 1,
+            Color = Color.FromArgb("#26354D")
+        };
+
+        var rootGrid = new Grid
         {
             RowDefinitions =
             {
@@ -96,30 +96,23 @@ public class MessagesPage : ContentPage
                 new RowDefinition(GridLength.Auto),
                 new RowDefinition(GridLength.Auto),
                 new RowDefinition(GridLength.Star)
-            },
-            Children =
-            {
-                header,
-                menuArea,
-                new BoxView
-                {
-                    HeightRequest = 1,
-                    Color = Color.FromArgb("#26354D")
-                },
-                chatScroll
             }
         };
 
+        rootGrid.Add(header);
+        rootGrid.Add(menuArea);
+        rootGrid.Add(divider);
+        rootGrid.Add(chatScroll);
+
         Grid.SetRow(header, 0);
         Grid.SetRow(menuArea, 1);
-
-        var divider = ((Grid)Content).Children[2];
         Grid.SetRow(divider, 2);
-
         Grid.SetRow(chatScroll, 3);
+
+        Content = rootGrid;
     }
 
-    // COMPACT NAVY POPUP
+    // COMPACT NAVY POPUP MENU
 
     private VerticalStackLayout BuildCompactMenu()
     {
@@ -185,7 +178,7 @@ public class MessagesPage : ContentPage
             FontSize = 12,
             HeightRequest = 34,
             Padding = new Thickness(9, 0),
-            HorizontalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Fill,
             VerticalOptions = LayoutOptions.Center,
             BackgroundColor = Colors.Transparent,
             TextColor = Colors.White,
@@ -241,9 +234,10 @@ public class MessagesPage : ContentPage
     {
         var avatar = new Label
         {
-            Text = name.Length > 0
+            Text = !string.IsNullOrWhiteSpace(name)
                 ? name.Substring(0, 1).ToUpper()
                 : "?",
+
             FontSize = 21,
             FontAttributes = FontAttributes.Bold,
             TextColor = navy,
@@ -251,7 +245,8 @@ public class MessagesPage : ContentPage
             WidthRequest = 48,
             HeightRequest = 48,
             HorizontalTextAlignment = TextAlignment.Center,
-            VerticalTextAlignment = TextAlignment.Center
+            VerticalTextAlignment = TextAlignment.Center,
+            VerticalOptions = LayoutOptions.Center
         };
 
         var details = new VerticalStackLayout
@@ -301,7 +296,9 @@ public class MessagesPage : ContentPage
                 FontSize = 11,
                 TextColor = Colors.Black,
                 BackgroundColor = gold,
-                HorizontalTextAlignment = TextAlignment.Center
+                HorizontalTextAlignment = TextAlignment.Center,
+                Padding = new Thickness(6, 2),
+                HorizontalOptions = LayoutOptions.End
             });
         }
 
