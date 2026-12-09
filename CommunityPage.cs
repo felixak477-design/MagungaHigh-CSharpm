@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.ApplicationModel;
 
 namespace MagungaHigh;
 
@@ -9,6 +10,9 @@ public class CommunityPage : ContentPage
     private readonly Color muted = Color.FromArgb("#AAB3C2");
 
     private readonly VerticalStackLayout feed;
+    private readonly CommunityPostService postService = new();
+
+    private bool isLoading;
 
     public CommunityPage()
     {
@@ -25,29 +29,17 @@ public class CommunityPage : ContentPage
         feed.Children.Add(BuildCreatePost());
         feed.Children.Add(BuildFeedTitle());
 
-        // Temporary sample posts
-        feed.Children.Add(BuildPost(
-            "Felix Lamic",
-            "Victors",
-            "Welcome to our national school community! Let's share knowledge, ideas and learning materials.",
-            "2 minutes ago",
-            "0 likes",
-            "0 comments"
-        ));
-
-        feed.Children.Add(BuildPost(
-            "School Community",
-            "National",
-            "Students can now use this platform to share educational resources and communicate with others.",
-            "Today",
-            "0 likes",
-            "0 comments"
-        ));
-
         Content = new ScrollView
         {
             Content = feed
         };
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+
+        await LoadPostsAsync();
     }
 
     private View BuildHeader()
@@ -146,32 +138,99 @@ public class CommunityPage : ContentPage
         };
     }
 
-    private View BuildPost(
-        string author,
-        string stream,
-        string message,
-        string time,
-        string likes,
-        string comments)
+    private async Task LoadPostsAsync()
     {
-        bool liked = false;
-        int likeCount = 0;
+        if (isLoading)
+            return;
 
-        var avatar = new Label
+        isLoading = true;
+
+        feed.Children.Clear();
+
+        feed.Children.Add(BuildHeader());
+        feed.Children.Add(BuildCreatePost());
+        feed.Children.Add(BuildFeedTitle());
+
+        var loadingLabel = new Label
         {
-            Text = author.Length > 0
-                ? author.Substring(0, 1).ToUpper()
-                : "?",
-            FontSize = 20,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = navy,
-            HorizontalTextAlignment = TextAlignment.Center,
-            VerticalTextAlignment = TextAlignment.Center,
-            BackgroundColor = gold,
-            WidthRequest = 44,
-            HeightRequest = 44
+            Text = "Loading community posts...",
+            TextColor = muted,
+            FontSize = 14,
+            Margin = new Thickness(0, 20)
         };
 
+        feed.Children.Add(loadingLabel);
+
+        try
+        {
+            List<CommunityPostItem> posts =
+                await postService.GetLatestPostsAsync();
+
+            feed.Children.Remove(loadingLabel);
+
+            if (posts.Count == 0)
+            {
+                feed.Children.Add(new Label
+                {
+                    Text = "No posts yet. Be the first to share something!",
+                    TextColor = muted,
+                    FontSize = 14,
+                    Margin = new Thickness(0, 20),
+                    HorizontalTextAlignment = TextAlignment.Center
+                });
+            }
+            else
+            {
+                foreach (var post in posts)
+                {
+                    feed.Children.Add(BuildPost(post));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            feed.Children.Remove(loadingLabel);
+
+            feed.Children.Add(new Label
+            {
+                Text = "Could not load community posts.",
+                TextColor = Color.FromArgb("#FF7777"),
+                FontSize = 15,
+                Margin = new Thickness(0, 15)
+            });
+
+            var errorLabel = new Label
+            {
+                Text = ex.Message,
+                TextColor = muted,
+                FontSize = 12
+            };
+
+            feed.Children.Add(errorLabel);
+
+            var retryButton = new Button
+            {
+                Text = "TRY AGAIN",
+                BackgroundColor = gold,
+                TextColor = Colors.Black,
+                CornerRadius = 9
+            };
+
+            retryButton.Clicked += async (s, e) =>
+            {
+                await LoadPostsAsync();
+            };
+
+            feed.Children.Add(retryButton);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private View BuildPost(CommunityPostItem post)
+    {
         var authorDetails = new VerticalStackLayout
         {
             Spacing = 3,
@@ -180,7 +239,9 @@ public class CommunityPage : ContentPage
             {
                 new Label
                 {
-                    Text = author,
+                    Text = string.IsNullOrWhiteSpace(post.Nickname)
+                        ? "ZENOVA Member"
+                        : post.Nickname,
                     TextColor = Colors.White,
                     FontSize = 15,
                     FontAttributes = FontAttributes.Bold
@@ -188,12 +249,47 @@ public class CommunityPage : ContentPage
 
                 new Label
                 {
-                    Text = stream + " · " + time,
+                    Text = post.InstitutionName +
+                           " · " + FormatTime(post.CreatedAt),
                     TextColor = muted,
                     FontSize = 11
                 }
             }
         };
+
+        View avatar;
+
+        if (!string.IsNullOrWhiteSpace(post.AuthorPhotoURL) &&
+            Uri.TryCreate(
+                post.AuthorPhotoURL,
+                UriKind.Absolute,
+                out Uri? photoUri))
+        {
+            avatar = new Image
+            {
+                Source = ImageSource.FromUri(photoUri),
+                WidthRequest = 44,
+                HeightRequest = 44,
+                Aspect = Aspect.AspectFill
+            };
+        }
+        else
+        {
+            avatar = new Label
+            {
+                Text = string.IsNullOrWhiteSpace(post.Nickname)
+                    ? "?"
+                    : post.Nickname.Substring(0, 1).ToUpper(),
+                FontSize = 20,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = navy,
+                HorizontalTextAlignment = TextAlignment.Center,
+                VerticalTextAlignment = TextAlignment.Center,
+                BackgroundColor = gold,
+                WidthRequest = 44,
+                HeightRequest = 44
+            };
+        }
 
         var header = new HorizontalStackLayout
         {
@@ -205,27 +301,147 @@ public class CommunityPage : ContentPage
             }
         };
 
-        var messageLabel = new Label
+        var postContent = new VerticalStackLayout
         {
-            Text = message,
-            FontSize = 14,
-            TextColor = Colors.White,
-            LineHeight = 1.35,
-            Margin = new Thickness(0, 15, 0, 15)
+            Spacing = 12
         };
 
-        var likeLabel = new Label
+        if (!string.IsNullOrWhiteSpace(post.Text))
         {
-            Text = likes,
-            TextColor = muted,
-            FontSize = 12
-        };
+            postContent.Children.Add(new Label
+            {
+                Text = post.Text,
+                FontSize = 14,
+                TextColor = Colors.White,
+                LineHeight = 1.35,
+                Margin = new Thickness(0, 10, 0, 5)
+            });
+        }
 
-        var commentLabel = new Label
+        // Display uploaded attachments.
+        for (int i = 0; i < post.AttachmentUrls.Count; i++)
         {
-            Text = comments,
-            TextColor = muted,
-            FontSize = 12
+            string url = post.AttachmentUrls[i];
+
+            string fileName =
+                i < post.AttachmentNames.Count
+                    ? post.AttachmentNames[i]
+                    : "Attachment";
+
+            string extension =
+                System.IO.Path.GetExtension(fileName)
+                    .ToLowerInvariant();
+
+            bool isImage = new[]
+            {
+                ".jpg", ".jpeg", ".png", ".webp"
+            }.Contains(extension);
+
+            if (!Uri.TryCreate(
+                url,
+                UriKind.Absolute,
+                out Uri? attachmentUri))
+            {
+                continue;
+            }
+
+            if (isImage)
+            {
+                var image = new Image
+                {
+                    Source = ImageSource.FromUri(attachmentUri),
+                    Aspect = Aspect.AspectFit,
+                    HorizontalOptions = LayoutOptions.Fill,
+                    HeightRequest = 260
+                };
+
+                postContent.Children.Add(image);
+            }
+            else
+            {
+                var documentButton = new Button
+                {
+                    Text = "📄  " + fileName + "  ·  Open",
+                    BackgroundColor = Color.FromArgb("#202B3A"),
+                    TextColor = Colors.White,
+                    CornerRadius = 9,
+                    HorizontalOptions = LayoutOptions.Fill
+                };
+
+                string documentUrl = url;
+
+                documentButton.Clicked += async (s, e) =>
+                {
+                    try
+                    {
+                        await Launcher.Default.OpenAsync(
+                            new Uri(documentUrl));
+                    }
+                    catch
+                    {
+                        await DisplayAlert(
+                            "Document Error",
+                            "This document could not be opened.",
+                            "OK");
+                    }
+                };
+
+                postContent.Children.Add(documentButton);
+            }
+        }
+
+        // Display an optional website link.
+        if (!string.IsNullOrWhiteSpace(post.Link) &&
+            Uri.TryCreate(
+                post.Link,
+                UriKind.Absolute,
+                out Uri? websiteUri))
+        {
+            var linkButton = new Button
+            {
+                Text = "🔗 Open shared link",
+                BackgroundColor = Color.FromArgb("#202B3A"),
+                TextColor = gold,
+                CornerRadius = 9
+            };
+
+            linkButton.Clicked += async (s, e) =>
+            {
+                try
+                {
+                    await Launcher.Default.OpenAsync(websiteUri);
+                }
+                catch
+                {
+                    await DisplayAlert(
+                        "Link Error",
+                        "The website link could not be opened.",
+                        "OK");
+                }
+            };
+
+            postContent.Children.Add(linkButton);
+        }
+
+        var statistics = new HorizontalStackLayout
+        {
+            Spacing = 15,
+            Children =
+            {
+                new Label
+                {
+                    Text = post.LikesCount + " likes",
+                    TextColor = muted,
+                    FontSize = 12
+                },
+
+                new Label
+                {
+                    Text = post.CommentsCount + " comments",
+                    TextColor = muted,
+                    FontSize = 12
+                }
+            }
         };
 
         var likeButton = new Button
@@ -237,20 +453,12 @@ public class CommunityPage : ContentPage
             Padding = new Thickness(5)
         };
 
-        likeButton.Clicked += (s, e) =>
+        likeButton.Clicked += async (s, e) =>
         {
-            liked = !liked;
-
-            likeCount += liked ? 1 : -1;
-
-            likeButton.Text = liked ? "♥ Liked" : "♡ Like";
-
-            likeButton.TextColor = liked
-                ? Color.FromArgb("#FF647C")
-                : gold;
-
-            likeLabel.Text = (int.Parse(
-                likes.Split(' ')[0]) + likeCount) + " likes";
+            await DisplayAlert(
+                "Likes",
+                "The database-backed like system has not been connected yet.",
+                "OK");
         };
 
         var commentButton = new Button
@@ -266,7 +474,7 @@ public class CommunityPage : ContentPage
         {
             await DisplayAlert(
                 "Comments",
-                "The comment system will be connected to the database.",
+                "The database-backed comment system has not been connected yet.",
                 "OK");
         };
 
@@ -280,28 +488,19 @@ public class CommunityPage : ContentPage
             }
         };
 
-        var post = new VerticalStackLayout
+        var postLayout = new VerticalStackLayout
         {
-            Spacing = 5,
+            Spacing = 10,
             Padding = new Thickness(0, 15, 0, 15),
             Children =
             {
                 header,
-                messageLabel,
-                new HorizontalStackLayout
-                {
-                    Spacing = 15,
-                    Children =
-                    {
-                        likeLabel,
-                        commentLabel
-                    }
-                },
+                postContent,
+                statistics,
                 actions
             }
         };
 
-        // Subtle separator, not a card border.
         var separator = new BoxView
         {
             HeightRequest = 1,
@@ -314,9 +513,32 @@ public class CommunityPage : ContentPage
             Spacing = 0,
             Children =
             {
-                post,
+                postLayout,
                 separator
             }
         };
+    }
+
+    private string FormatTime(DateTimeOffset date)
+    {
+        if (date == DateTimeOffset.MinValue)
+            return "Recently";
+
+        TimeSpan difference =
+            DateTimeOffset.UtcNow - date.ToUniversalTime();
+
+        if (difference.TotalMinutes < 1)
+            return "Just now";
+
+        if (difference.TotalMinutes < 60)
+            return $"{(int)difference.TotalMinutes} min ago";
+
+        if (difference.TotalHours < 24)
+            return $"{(int)difference.TotalHours} hours ago";
+
+        if (difference.TotalDays < 7)
+            return $"{(int)difference.TotalDays} days ago";
+
+        return date.ToLocalTime().ToString("dd MMM yyyy");
     }
 }
