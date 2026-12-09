@@ -185,7 +185,8 @@ public class MessagesPage : ContentPage
             FontSize = 12,
             HeightRequest = 34,
             Padding = new Thickness(9, 0),
-            HorizontalTextAlignment = TextAlignment.Start,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
             BackgroundColor = Colors.Transparent,
             TextColor = Colors.White,
             CornerRadius = 5
