@@ -1,7 +1,10 @@
-
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Storage;
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace MagungaHigh;
 
@@ -21,8 +24,24 @@ public class CommunityPostPage : ContentPage
     private readonly CommunityPostService postService = new();
 
     private Button publishButton = null!;
+    private bool isPublishing;
 
     private const long MaxFileSize = 10 * 1024 * 1024;
+    private const long MaxTotalSize = 25 * 1024 * 1024;
+    private const int MaxAttachments = 10;
+
+    private static readonly string[] AllowedExtensions =
+    {
+        ".jpg", ".jpeg", ".png", ".webp",
+        ".pdf", ".doc", ".docx",
+        ".xls", ".xlsx", ".ppt", ".pptx",
+        ".txt"
+    };
+
+    private static readonly string[] ImageExtensions =
+    {
+        ".jpg", ".jpeg", ".png", ".webp"
+    };
 
     public CommunityPostPage()
     {
@@ -153,6 +172,9 @@ public class CommunityPostPage : ContentPage
 
     private async void AddPhoto(object? sender, EventArgs e)
     {
+        if (isPublishing)
+            return;
+
         try
         {
             var file = await MediaPicker.Default.PickPhotoAsync();
@@ -170,6 +192,9 @@ public class CommunityPostPage : ContentPage
 
     private async void AddDocuments(object? sender, EventArgs e)
     {
+        if (isPublishing)
+            return;
+
         try
         {
             var files = await FilePicker.Default.PickMultipleAsync(
@@ -197,15 +222,7 @@ public class CommunityPostPage : ContentPage
         string extension = Path.GetExtension(file.FileName)
             .ToLowerInvariant();
 
-        string[] allowed =
-        {
-            ".jpg", ".jpeg", ".png", ".webp",
-            ".pdf", ".doc", ".docx",
-            ".xls", ".xlsx", ".ppt", ".pptx",
-            ".txt"
-        };
-
-        if (!allowed.Contains(extension))
+        if (!AllowedExtensions.Contains(extension))
         {
             await DisplayAlert(
                 "Unsupported File",
@@ -215,11 +232,11 @@ public class CommunityPostPage : ContentPage
             return;
         }
 
-        if (attachments.Count >= 10)
+        if (attachments.Count >= MaxAttachments)
         {
             await DisplayAlert(
                 "Attachment Limit",
-                "You can attach up to 10 files.",
+                $"You can attach up to {MaxAttachments} files.",
                 "OK");
 
             return;
@@ -240,20 +257,25 @@ public class CommunityPostPage : ContentPage
             return;
         }
 
-        string actualExtension = Path.GetExtension(file.FileName)
-            .ToLowerInvariant();
-
-        bool isImage = new[]
+        long currentTotal = attachments.Sum(a => (long)a.Data.Length);
+        if (currentTotal + memory.Length > MaxTotalSize)
         {
-            ".jpg", ".jpeg", ".png", ".webp"
-        }.Contains(actualExtension);
+            await DisplayAlert(
+                "Total Size Limit",
+                "Total attachments cannot exceed 25 MB per post.",
+                "OK");
+
+            return;
+        }
+
+        bool isImage = ImageExtensions.Contains(extension);
 
         attachments.Add(new Attachment
         {
             Name = file.FileName,
             Data = memory.ToArray(),
             IsImage = isImage,
-            Extension = actualExtension
+            Extension = extension
         });
 
         RefreshAttachments();
@@ -265,16 +287,14 @@ public class CommunityPostPage : ContentPage
 
         foreach (var item in attachments.ToList())
         {
-            var container = new VerticalStackLayout
+            var content = new VerticalStackLayout
             {
-                Spacing = 8,
-                Padding = 10,
-                BackgroundColor = card
+                Spacing = 8
             };
 
             if (item.IsImage)
             {
-                container.Children.Add(new Image
+                content.Children.Add(new Image
                 {
                     Source = ImageSource.FromStream(
                         () => new MemoryStream(item.Data)),
@@ -284,7 +304,7 @@ public class CommunityPostPage : ContentPage
             }
             else
             {
-                container.Children.Add(new Label
+                content.Children.Add(new Label
                 {
                     Text = GetFileIcon(item.Extension) + "  " + item.Name,
                     TextColor = Colors.White,
@@ -303,34 +323,46 @@ public class CommunityPostPage : ContentPage
 
             removeButton.Clicked += (s, e) =>
             {
+                if (isPublishing)
+                    return;
+
                 attachments.Remove(item);
                 RefreshAttachments();
             };
 
-            container.Children.Add(removeButton);
-            attachmentList.Children.Add(container);
+            content.Children.Add(removeButton);
+
+            var attachmentCard = new Border
+            {
+                BackgroundColor = card,
+                Stroke = gold.WithAlpha(0.25f),
+                StrokeThickness = 1,
+                StrokeShape = new RoundRectangle { CornerRadius = 10 },
+                Padding = 10,
+                Content = content
+            };
+
+            attachmentList.Children.Add(attachmentCard);
         }
     }
 
     private string GetFileIcon(string extension)
     {
-        if (extension == ".pdf")
-            return "📕";
-
-        if (extension == ".doc" || extension == ".docx")
-            return "📘";
-
-        if (extension == ".xls" || extension == ".xlsx")
-            return "📗";
-
-        if (extension == ".ppt" || extension == ".pptx")
-            return "📙";
-
-        return "📄";
+        return extension switch
+        {
+            ".pdf" => "📕",
+            ".doc" or ".docx" => "📘",
+            ".xls" or ".xlsx" => "📗",
+            ".ppt" or ".pptx" => "📙",
+            _ => "📄"
+        };
     }
 
     private async void PublishPost(object? sender, EventArgs e)
     {
+        if (isPublishing)
+            return;
+
         string message = postEditor.Text?.Trim() ?? "";
         string link = linkEntry.Text?.Trim() ?? "";
 
@@ -361,6 +393,7 @@ public class CommunityPostPage : ContentPage
             }
         }
 
+        isPublishing = true;
         publishButton.IsEnabled = false;
         publishButton.Text = "UPLOADING...";
 
@@ -394,6 +427,8 @@ public class CommunityPostPage : ContentPage
                 attachmentUrls,
                 attachmentNames);
 
+            System.Diagnostics.Debug.WriteLine($"Published post ID: {postId}");
+
             await DisplayAlert(
                 "Post Published",
                 "Your post has been successfully published.",
@@ -410,6 +445,7 @@ public class CommunityPostPage : ContentPage
         }
         finally
         {
+            isPublishing = false;
             publishButton.IsEnabled = true;
             publishButton.Text = "PUBLISH POST";
         }
