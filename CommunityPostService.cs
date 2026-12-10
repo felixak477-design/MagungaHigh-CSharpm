@@ -1,14 +1,23 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace MagungaHigh;
 
 public class CommunityPostService
 {
-    private static readonly HttpClient http = new();
+    private static readonly HttpClient http = new()
+    {
+        Timeout = TimeSpan.FromSeconds(30)
+    };
+
     private static readonly SemaphoreSlim cacheLock = new(1, 1);
 
     private static List<CommunityPostItem> cachedPosts = new();
@@ -142,7 +151,7 @@ public class CommunityPostService
         if (!result.RootElement.TryGetProperty("name", out var name))
             throw new Exception("The post was saved, but its ID was not returned.");
 
-        InvalidateCache(userId);
+        await InvalidateCacheAsync(userId);
 
         return name.GetString()?.Split('/').Last() ?? "";
     }
@@ -153,13 +162,6 @@ public class CommunityPostService
         bool forceRefresh = false)
     {
         var (idToken, userId) = await GetSessionAsync();
-
-        if (!forceRefresh &&
-            cachedUserId == userId &&
-            DateTime.UtcNow - cacheTime < CacheDuration)
-        {
-            return cachedPosts.ToList();
-        }
 
         await cacheLock.WaitAsync();
 
@@ -229,9 +231,6 @@ public class CommunityPostService
                         AttachmentNames =
                             GetStringArrayField(fields, "attachmentNames"),
                         CreatedAt = createdAt,
-
-                        // These values are refreshed from subcollections
-                        // by GetPostActivityAsync.
                         LikesCount = 0,
                         CommentsCount = 0
                     });
@@ -380,7 +379,6 @@ public class CommunityPostService
     }
 
     // ADD A COMMENT
-    // Text, attachments, or both are supported.
 
     public async Task<string> AddCommentAsync(
         string postId,
@@ -520,7 +518,6 @@ public class CommunityPostService
     }
 
     // DELETE A COMMENT
-    // Firestore rules decide whether the user owns it or is superadmin.
 
     public async Task DeleteCommentAsync(
         string postId,
@@ -594,15 +591,28 @@ public class CommunityPostService
 
     // CLEAR CACHE
 
+    public static async Task InvalidateCacheAsync(string userId = "")
+    {
+        await cacheLock.WaitAsync();
+        try
+        {
+            if (string.IsNullOrWhiteSpace(userId) ||
+                cachedUserId == userId)
+            {
+                cachedPosts.Clear();
+                cachedUserId = "";
+                cacheTime = DateTime.MinValue;
+            }
+        }
+        finally
+        {
+            cacheLock.Release();
+        }
+    }
+
     public static void InvalidateCache(string userId = "")
     {
-        if (string.IsNullOrWhiteSpace(userId) ||
-            cachedUserId == userId)
-        {
-            cachedPosts.Clear();
-            cachedUserId = "";
-            cacheTime = DateTime.MinValue;
-        }
+        _ = InvalidateCacheAsync(userId);
     }
 
     // READ PUBLIC PROFILE
@@ -625,10 +635,10 @@ public class CommunityPostService
             throw new Exception(GetFirebaseError(responseText));
 
         JsonObject? root =
-            JsonNode.Parse(responseText)?.AsObject();
+            JsonNode.Parse(responseText) as JsonObject;
 
         JsonObject? fields =
-            root?["fields"]?.AsObject();
+            root?["fields"] as JsonObject;
 
         if (fields == null)
             throw new Exception("Your public profile document was not found.");
@@ -681,8 +691,14 @@ public class CommunityPostService
         JsonObject fields,
         string fieldName)
     {
-        return fields[fieldName]?["stringValue"]?.GetValue<string>()
-            ?? "";
+        if (fields[fieldName] is JsonObject fieldObj &&
+            fieldObj["stringValue"] is JsonValue val &&
+            val.TryGetValue<string>(out string? str))
+        {
+            return str ?? "";
+        }
+
+        return "";
     }
 
     private static string GetStringField(
