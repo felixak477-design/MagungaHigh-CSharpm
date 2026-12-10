@@ -1,4 +1,3 @@
-
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.ApplicationModel.Communication;
@@ -23,7 +22,7 @@ public class DashboardPage : ContentPage
     private readonly Color navy = Color.FromArgb("#10182B");
     private readonly Color gold = Color.FromArgb("#D4AF37");
     private readonly Color cardColor = Color.FromArgb("#1C263A");
-    private readonly Color muted = Color.FromArgb("#AAB3C2");
+    private readonly Color mutedGold = Color.FromArgb("#C6A94A");
 
     private readonly CommunityPostService postService = new();
 
@@ -43,17 +42,18 @@ public class DashboardPage : ContentPage
 
     private CancellationTokenSource? toastCancellation;
 
-    private const string SuperAdminEmail =
-        "felixak477@gmail.com";
+    private const string SuperAdminEmail = "felixak477@gmail.com";
 
     public DashboardPage()
     {
         Title = "ZENOVA";
         BackgroundColor = navy;
 
+        NavigationPage.SetHasNavigationBar(this, false);
+
         postsContainer = new VerticalStackLayout
         {
-            Spacing = 14
+            Spacing = 22
         };
 
         plusButton = new Button
@@ -61,33 +61,24 @@ public class DashboardPage : ContentPage
             Text = "+",
             FontSize = 30,
             FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.White,
-            Background = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0),
-                EndPoint = new Point(1, 1),
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb("#8B5CF6"), 0.0f),
-                    new GradientStop(Color.FromArgb("#EC4899"), 0.5f),
-                    new GradientStop(Color.FromArgb("#D4AF37"), 1.0f)
-                }
-            },
+            TextColor = navy,
+            BackgroundColor = gold,
             CornerRadius = 28,
-            WidthRequest = 52,
-            HeightRequest = 52,
+            WidthRequest = 49,
+            HeightRequest = 49,
             Padding = 0,
             Shadow = new Shadow
             {
-                Brush = new SolidColorBrush(Color.FromArgb("#C084FC")),
+                Brush = new SolidColorBrush(gold),
                 Offset = new Point(0, 0),
-                Radius = 15,
-                Opacity = 0.85f
+                Radius = 12,
+                Opacity = 0.45f
             }
         };
 
         plusMenu = BuildPlusMenu();
         plusMenu.IsVisible = false;
+        plusMenu.Opacity = 0;
 
         plusButton.Clicked += async (s, e) =>
         {
@@ -95,12 +86,14 @@ public class DashboardPage : ContentPage
 
             if (plusMenu.IsVisible)
                 await plusMenu.FadeTo(1, 180);
+            else
+                await plusMenu.FadeTo(0, 120);
         };
 
         toastLabel = new Label
         {
             Text = "",
-            TextColor = Colors.White,
+            TextColor = gold,
             FontSize = 13,
             FontAttributes = FontAttributes.Bold,
             HorizontalTextAlignment = TextAlignment.Center
@@ -108,14 +101,14 @@ public class DashboardPage : ContentPage
 
         toastFrame = new Frame
         {
-            BackgroundColor = Color.FromArgb("#26354D"),
-            BorderColor = gold,
-            CornerRadius = 20,
+            BackgroundColor = cardColor,
+            BorderColor = Colors.Transparent,
+            CornerRadius = 18,
             Padding = new Thickness(18, 11),
-            HasShadow = true,
+            HasShadow = false,
             HorizontalOptions = LayoutOptions.Center,
             VerticalOptions = LayoutOptions.Start,
-            Margin = new Thickness(15, 135, 15, 0),
+            Margin = new Thickness(15, 115, 15, 0),
             Opacity = 0,
             IsVisible = false,
             InputTransparent = true,
@@ -174,7 +167,7 @@ public class DashboardPage : ContentPage
                     false);
             }
         }
-        else
+        else if (postsContainer.Children.Count == 0)
         {
             await LoadHomePostsAsync();
         }
@@ -188,7 +181,6 @@ public class DashboardPage : ContentPage
         base.OnDisappearing();
     }
 
-    // TEMPORARY TOAST MESSAGE
     private async Task ShowToastAsync(string message)
     {
         toastCancellation?.Cancel();
@@ -217,12 +209,13 @@ public class DashboardPage : ContentPage
         }
     }
 
+    // ZENOVA HEADER
     private View BuildHeader()
     {
         var header = new Grid
         {
-            Padding = new Thickness(13, 9),
-            BackgroundColor = Color.FromArgb("#172239"),
+            Padding = new Thickness(15, 9),
+            BackgroundColor = navy,
             ColumnDefinitions =
             {
                 new ColumnDefinition(GridLength.Star),
@@ -232,17 +225,18 @@ public class DashboardPage : ContentPage
 
         var brand = new HorizontalStackLayout
         {
-            Spacing = 12,
+            Spacing = 13,
             VerticalOptions = LayoutOptions.Center,
             Children =
             {
                 new Label
                 {
                     Text = "ZENOVA",
-                    FontSize = 23,
+                    FontSize = 25,
                     FontAttributes = FontAttributes.Bold,
                     TextColor = gold,
-                    VerticalTextAlignment = TextAlignment.Center
+                    VerticalTextAlignment = TextAlignment.Center,
+                    CharacterSpacing = 2
                 },
                 plusButton
             }
@@ -251,12 +245,12 @@ public class DashboardPage : ContentPage
         var profileButton = new Button
         {
             Text = "●",
-            FontSize = 25,
+            FontSize = 24,
             BackgroundColor = cardColor,
             TextColor = gold,
-            CornerRadius = 28,
-            WidthRequest = 48,
-            HeightRequest = 48,
+            CornerRadius = 25,
+            WidthRequest = 47,
+            HeightRequest = 47,
             Padding = 0
         };
 
@@ -286,8 +280,8 @@ public class DashboardPage : ContentPage
         {
             try
             {
-                await plusButton.ScaleTo(1.12, 650);
-                await plusButton.ScaleTo(1.0, 650);
+                await plusButton.ScaleTo(1.09, 700);
+                await plusButton.ScaleTo(1.0, 700);
             }
             catch
             {
@@ -296,11 +290,12 @@ public class DashboardPage : ContentPage
         }
     }
 
+    // CREATE MENU
     private VerticalStackLayout BuildPlusMenu()
     {
         var menu = new VerticalStackLayout
         {
-            BackgroundColor = Color.FromArgb("#1C263A"),
+            BackgroundColor = cardColor,
             Padding = new Thickness(14),
             Spacing = 7,
             Margin = new Thickness(12, 3, 12, 10)
@@ -308,10 +303,11 @@ public class DashboardPage : ContentPage
 
         menu.Children.Add(new Label
         {
-            Text = "CREATE SOMETHING",
-            FontSize = 12,
+            Text = "CREATE",
+            FontSize = 14,
             FontAttributes = FontAttributes.Bold,
             TextColor = gold,
+            CharacterSpacing = 1,
             Margin = new Thickness(4, 0, 0, 5)
         });
 
@@ -320,24 +316,32 @@ public class DashboardPage : ContentPage
             await Navigation.PushAsync(new CommunityPostPage());
         });
 
+        AddMenuOption(menu, "◉  Add Story", async () =>
+        {
+            await DisplayAlert(
+                "Stories",
+                "Story creation will be connected later.",
+                "OK");
+        });
+
         AddMenuOption(menu, "▶  Reels", async () =>
         {
-            await DisplayAlert("Reels", "The Reels screen will be added next.", "OK");
+            await DisplayAlert("Reels", "This feature will be added later.", "OK");
         });
 
         AddMenuOption(menu, "▤  Documents", async () =>
         {
-            await DisplayAlert("Documents", "The Documents screen will be added next.", "OK");
+            await DisplayAlert("Documents", "This feature will be added later.", "OK");
         });
 
         AddMenuOption(menu, "☷  Forum", async () =>
         {
-            await DisplayAlert("Forum", "The Forum screen will be added next.", "OK");
+            await DisplayAlert("Forum", "This feature will be added later.", "OK");
         });
 
         AddMenuOption(menu, "✎  Note", async () =>
         {
-            await DisplayAlert("Notes", "The Notes screen with selectable backgrounds will be added next.", "OK");
+            await DisplayAlert("Notes", "This feature will be added later.", "OK");
         });
 
         return menu;
@@ -352,29 +356,31 @@ public class DashboardPage : ContentPage
         {
             Text = text,
             FontSize = 15,
-            HorizontalOptions = LayoutOptions.Center,
-            BackgroundColor = cardColor,
-            TextColor = Colors.White,
-            CornerRadius = 9,
-            HeightRequest = 45,
+            HorizontalOptions = LayoutOptions.Fill,
+            BackgroundColor = Colors.Transparent,
+            TextColor = gold,
+            CornerRadius = 8,
+            HeightRequest = 43,
             Padding = new Thickness(12, 0)
         };
 
         button.Clicked += async (s, e) =>
         {
             plusMenu.IsVisible = false;
+            plusMenu.Opacity = 0;
             await action();
         };
 
         menu.Children.Add(button);
     }
 
+    // SINGLE TOP NAVIGATION
     private View BuildTopNavigation()
     {
         var navigation = new Grid
         {
-            BackgroundColor = Color.FromArgb("#172239"),
-            Padding = new Thickness(3, 5),
+            BackgroundColor = cardColor,
+            Padding = new Thickness(4, 6),
             ColumnDefinitions =
             {
                 new ColumnDefinition(GridLength.Star),
@@ -402,7 +408,7 @@ public class DashboardPage : ContentPage
             var icon = new Label
             {
                 Text = icons[i],
-                FontSize = 26,
+                FontSize = 25,
                 FontAttributes = FontAttributes.Bold,
                 TextColor = gold,
                 HorizontalTextAlignment = TextAlignment.Center
@@ -412,7 +418,7 @@ public class DashboardPage : ContentPage
             {
                 Text = section,
                 FontSize = 10,
-                TextColor = Colors.White,
+                TextColor = gold,
                 HorizontalTextAlignment = TextAlignment.Center,
                 LineBreakMode = LineBreakMode.TailTruncation
             };
@@ -447,7 +453,8 @@ public class DashboardPage : ContentPage
         switch (section)
         {
             case "Home":
-                await LoadHomePostsAsync();
+                if (postsContainer.Children.Count == 0)
+                    await LoadHomePostsAsync();
                 break;
 
             case "Discover":
@@ -468,122 +475,262 @@ public class DashboardPage : ContentPage
         }
     }
 
+    // HOME FEED
     private View BuildHomeContent()
     {
         var feed = new VerticalStackLayout
         {
-            Spacing = 13,
-            Padding = new Thickness(12, 12, 12, 25)
+            Spacing = 17,
+            Padding = new Thickness(0, 13, 0, 25)
         };
 
-        feed.Children.Add(new Label
+        feed.Children.Add(new VerticalStackLayout
         {
-            Text = "Home",
-            FontSize = 25,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.White
+            Spacing = 4,
+            Padding = new Thickness(15, 0),
+            Children =
+            {
+                new Label
+                {
+                    Text = "Home",
+                    FontSize = 27,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = gold
+                },
+                new Label
+                {
+                    Text = "Connect. Learn. Grow.",
+                    FontSize = 14,
+                    TextColor = mutedGold
+                }
+            }
         });
 
-        feed.Children.Add(new Label
-        {
-            Text = "Connect. Learn. Grow.",
-            FontSize = 13,
-            TextColor = muted
-        });
+        feed.Children.Add(BuildStoriesSection());
 
         feed.Children.Add(BuildLearningCentre());
 
         feed.Children.Add(new Label
         {
             Text = "LATEST POSTS",
-            FontSize = 16,
+            FontSize = 18,
             FontAttributes = FontAttributes.Bold,
             TextColor = gold,
-            Margin = new Thickness(0, 8, 0, 0)
+            CharacterSpacing = 1,
+            Margin = new Thickness(15, 5, 15, 0)
         });
 
         feed.Children.Add(postsContainer);
 
         homeScrollView = new ScrollView
         {
-            Content = feed
+            Content = feed,
+            Orientation = ScrollOrientation.Vertical
         };
 
         return homeScrollView;
     }
 
+    // STORIES VISUAL SECTION
+    private View BuildStoriesSection()
+    {
+        var stories = new HorizontalStackLayout
+        {
+            Spacing = 17,
+            Padding = new Thickness(15, 4, 15, 8)
+        };
+
+        stories.Children.Add(BuildStoryItem(
+            "+",
+            "Your story",
+            true));
+
+        stories.Children.Add(BuildStoryItem(
+            "A",
+            "Alex",
+            false));
+
+        stories.Children.Add(BuildStoryItem(
+            "J",
+            "James",
+            false));
+
+        stories.Children.Add(BuildStoryItem(
+            "M",
+            "Mary",
+            false));
+
+        stories.Children.Add(BuildStoryItem(
+            "S",
+            "Sarah",
+            false));
+
+        stories.Children.Add(BuildStoryItem(
+            "D",
+            "Daniel",
+            false));
+
+        return new VerticalStackLayout
+        {
+            Spacing = 8,
+            Children =
+            {
+                new Label
+                {
+                    Text = "STORIES",
+                    FontSize = 16,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = gold,
+                    CharacterSpacing = 1,
+                    Margin = new Thickness(15, 0, 0, 0)
+                },
+                new ScrollView
+                {
+                    Orientation = ScrollOrientation.Horizontal,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+                    Content = stories
+                }
+            }
+        };
+    }
+
+    private View BuildStoryItem(
+        string initial,
+        string name,
+        bool isOwnStory)
+    {
+        var circle = new Frame
+        {
+            WidthRequest = 65,
+            HeightRequest = 65,
+            CornerRadius = 33,
+            Padding = 0,
+            HasShadow = false,
+            BackgroundColor = cardColor,
+            BorderColor = gold,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
+            Content = new Label
+            {
+                Text = initial,
+                FontSize = 27,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = gold,
+                HorizontalTextAlignment = TextAlignment.Center,
+                VerticalTextAlignment = TextAlignment.Center
+            }
+        };
+
+        var item = new VerticalStackLayout
+        {
+            Spacing = 5,
+            WidthRequest = 70,
+            HorizontalOptions = LayoutOptions.Center,
+            Children =
+            {
+                circle,
+                new Label
+                {
+                    Text = name,
+                    FontSize = 11,
+                    TextColor = gold,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    LineBreakMode = LineBreakMode.TailTruncation
+                }
+            }
+        };
+
+        var tap = new TapGestureRecognizer();
+
+        tap.Tapped += async (s, e) =>
+        {
+            await DisplayAlert(
+                "Stories",
+                isOwnStory
+                    ? "Your story creation will be connected later."
+                    : "Story viewing will be connected later.",
+                "OK");
+        };
+
+        item.GestureRecognizers.Add(tap);
+
+        return item;
+    }
+
+    // LEARNING CENTRE
     private View BuildLearningCentre()
     {
         var button = new Button
         {
-            Text = "OPEN LEARNING CENTRE →",
+            Text = "OPEN LEARNING CENTRE  →",
             BackgroundColor = gold,
-            TextColor = Colors.Black,
+            TextColor = navy,
             FontAttributes = FontAttributes.Bold,
-            CornerRadius = 9,
-            HeightRequest = 45
+            FontSize = 13,
+            CornerRadius = 8,
+            HeightRequest = 44
         };
 
         button.Clicked += async (s, e) =>
         {
             await DisplayAlert(
                 "Learning Centre",
-                "Learning Centre will be connected next.",
+                "Learning Centre will be connected later.",
                 "OK");
         };
 
-        return new Frame
+        return new VerticalStackLayout
         {
             BackgroundColor = cardColor,
-            BorderColor = gold,
-            CornerRadius = 12,
-            Padding = 14,
-            HasShadow = false,
-            Content = new VerticalStackLayout
+            Padding = new Thickness(15),
+            Spacing = 9,
+            Margin = new Thickness(12, 0),
+            Children =
             {
-                Spacing = 9,
-                Children =
+                new Label
                 {
-                    new Label
-                    {
-                        Text = "📚 Learning Centre",
-                        FontSize = 18,
-                        FontAttributes = FontAttributes.Bold,
-                        TextColor = gold
-                    },
-                    new Label
-                    {
-                        Text = "Access learning materials, notes and revision resources.",
-                        FontSize = 13,
-                        TextColor = Colors.White
-                    },
-                    button
-                }
+                    Text = "📚  Learning Centre",
+                    FontSize = 19,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = gold
+                },
+                new Label
+                {
+                    Text = "Access learning materials, notes and revision resources.",
+                    FontSize = 13,
+                    TextColor = gold
+                },
+                button
             }
         };
     }
 
+    // LOAD POSTS
     private async Task LoadHomePostsAsync()
     {
         if (isLoading)
             return;
 
         isLoading = true;
-        postsContainer.Children.Clear();
 
-        postsContainer.Children.Add(new ActivityIndicator
-        {
-            IsRunning = true,
-            Color = gold,
-            HorizontalOptions = LayoutOptions.Center
-        });
+        bool hasExistingPosts = postsContainer.Children.Count > 0;
 
-        postsContainer.Children.Add(new Label
+        if (!hasExistingPosts)
         {
-            Text = "Loading posts...",
-            TextColor = muted,
-            HorizontalTextAlignment = TextAlignment.Center
-        });
+            postsContainer.Children.Add(new ActivityIndicator
+            {
+                IsRunning = true,
+                Color = gold,
+                HorizontalOptions = LayoutOptions.Center
+            });
+
+            postsContainer.Children.Add(new Label
+            {
+                Text = "Loading posts...",
+                TextColor = gold,
+                HorizontalTextAlignment = TextAlignment.Center
+            });
+        }
 
         try
         {
@@ -597,10 +744,10 @@ public class DashboardPage : ContentPage
                 postsContainer.Children.Add(new Label
                 {
                     Text = "No posts yet. Be the first to share something!",
-                    TextColor = muted,
+                    TextColor = gold,
                     FontSize = 14,
                     HorizontalTextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(0, 25)
+                    Margin = new Thickness(15, 25)
                 });
 
                 return;
@@ -613,27 +760,23 @@ public class DashboardPage : ContentPage
         }
         catch (Exception ex)
         {
-            postsContainer.Children.Clear();
+            if (!hasExistingPosts)
+                postsContainer.Children.Clear();
 
             postsContainer.Children.Add(new Label
             {
                 Text = "Could not load posts.",
                 TextColor = Color.FromArgb("#FF7777"),
-                FontSize = 15
-            });
-
-            postsContainer.Children.Add(new Label
-            {
-                Text = ex.Message,
-                TextColor = muted,
-                FontSize = 12
+                FontSize = 15,
+                Margin = new Thickness(15, 5)
             });
 
             var retryButton = new Button
             {
                 Text = "TRY AGAIN",
                 BackgroundColor = gold,
-                TextColor = Colors.Black
+                TextColor = navy,
+                Margin = new Thickness(15, 5)
             };
 
             retryButton.Clicked += async (s, e) =>
@@ -642,6 +785,9 @@ public class DashboardPage : ContentPage
             };
 
             postsContainer.Children.Add(retryButton);
+
+            System.Diagnostics.Debug.WriteLine(
+                "Feed loading error: " + ex);
         }
         finally
         {
@@ -649,6 +795,7 @@ public class DashboardPage : ContentPage
         }
     }
 
+    // POST DESIGN
     private View BuildPost(CommunityPostItem post)
     {
         var authorDetails = new VerticalStackLayout
@@ -660,16 +807,16 @@ public class DashboardPage : ContentPage
                 new Label
                 {
                     Text = string.IsNullOrWhiteSpace(post.Nickname)
-                        ? "ZENOVA Member"
+                        ? "Zenova Member"
                         : post.Nickname,
-                    TextColor = Colors.White,
-                    FontSize = 15,
+                    TextColor = gold,
+                    FontSize = 16,
                     FontAttributes = FontAttributes.Bold
                 },
                 new Label
                 {
                     Text = post.InstitutionName + " · " + FormatTime(post.CreatedAt),
-                    TextColor = muted,
+                    TextColor = mutedGold,
                     FontSize = 11
                 }
             }
@@ -683,8 +830,8 @@ public class DashboardPage : ContentPage
             avatar = new Image
             {
                 Source = ImageSource.FromUri(photoUri),
-                WidthRequest = 44,
-                HeightRequest = 44,
+                WidthRequest = 45,
+                HeightRequest = 45,
                 Aspect = Aspect.AspectFill
             };
         }
@@ -701,14 +848,15 @@ public class DashboardPage : ContentPage
                 HorizontalTextAlignment = TextAlignment.Center,
                 VerticalTextAlignment = TextAlignment.Center,
                 BackgroundColor = gold,
-                WidthRequest = 44,
-                HeightRequest = 44
+                WidthRequest = 45,
+                HeightRequest = 45
             };
         }
 
         var postHeader = new HorizontalStackLayout
         {
-            Spacing = 10,
+            Spacing = 11,
+            Padding = new Thickness(15, 0),
             Children = { avatar, authorDetails }
         };
 
@@ -722,10 +870,10 @@ public class DashboardPage : ContentPage
             postContent.Children.Add(new Label
             {
                 Text = post.Text,
-                FontSize = 14,
-                TextColor = Colors.White,
+                FontSize = 15,
+                TextColor = gold,
                 LineBreakMode = LineBreakMode.WordWrap,
-                Margin = new Thickness(0, 4)
+                Margin = new Thickness(15, 3, 15, 5)
             });
         }
 
@@ -756,7 +904,8 @@ public class DashboardPage : ContentPage
                     Source = ImageSource.FromUri(imageUri),
                     Aspect = Aspect.AspectFill,
                     HorizontalOptions = LayoutOptions.FillAndExpand,
-                    HeightRequest = 320
+                    HeightRequest = 340,
+                    Margin = new Thickness(0)
                 };
 
                 var tap = new TapGestureRecognizer();
@@ -782,9 +931,10 @@ public class DashboardPage : ContentPage
                 var documentButton = new Button
                 {
                     Text = "📄  " + fileName + "  ·  Open",
-                    BackgroundColor = Color.FromArgb("#26354D"),
-                    TextColor = Colors.White,
-                    CornerRadius = 9
+                    BackgroundColor = cardColor,
+                    TextColor = gold,
+                    CornerRadius = 8,
+                    Margin = new Thickness(15, 0)
                 };
 
                 documentButton.Clicked += async (s, e) =>
@@ -795,7 +945,10 @@ public class DashboardPage : ContentPage
                     }
                     catch
                     {
-                        await DisplayAlert("Document", "Could not open this document.", "OK");
+                        await DisplayAlert(
+                            "Document",
+                            "Could not open this document.",
+                            "OK");
                     }
                 };
 
@@ -810,10 +963,11 @@ public class DashboardPage : ContentPage
 
             var linkButton = new Button
             {
-                Text = "🔗 Open shared link",
-                BackgroundColor = Color.FromArgb("#26354D"),
+                Text = "🔗  Open shared link",
+                BackgroundColor = cardColor,
                 TextColor = gold,
-                CornerRadius = 9
+                CornerRadius = 8,
+                Margin = new Thickness(15, 0)
             };
 
             linkButton.Clicked += async (s, e) =>
@@ -834,20 +988,21 @@ public class DashboardPage : ContentPage
         var likesLabel = new Label
         {
             Text = "Loading likes...",
-            TextColor = muted,
+            TextColor = mutedGold,
             FontSize = 12
         };
 
         var commentsLabel = new Label
         {
             Text = "Loading comments...",
-            TextColor = muted,
+            TextColor = mutedGold,
             FontSize = 12
         };
 
         var statistics = new HorizontalStackLayout
         {
             Spacing = 15,
+            Padding = new Thickness(15, 0),
             Children = { likesLabel, commentsLabel }
         };
 
@@ -864,22 +1019,31 @@ public class DashboardPage : ContentPage
         var commentButton = new Button
         {
             Text = "Comment",
-            TextColor = Colors.White,
+            TextColor = gold,
             BackgroundColor = Colors.Transparent,
             FontSize = 13,
             Padding = new Thickness(5, 4),
             CornerRadius = 8
         };
 
-        var shareLabel = new Label
+        var shareButton = new Button
         {
             Text = "Share",
-            TextColor = Colors.White,
+            TextColor = gold,
+            BackgroundColor = Colors.Transparent,
             FontSize = 13,
-            VerticalTextAlignment = TextAlignment.Center
+            Padding = new Thickness(5, 4),
+            CornerRadius = 8
         };
 
-        // INLINE COMMENTS PANEL
+        shareButton.Clicked += async (s, e) =>
+        {
+            await DisplayAlert(
+                "Share",
+                "Post sharing will be connected later.",
+                "OK");
+        };
+
         var commentsPanel = new CommunityCommentsPanel(
             post,
             async () =>
@@ -909,11 +1073,6 @@ public class DashboardPage : ContentPage
                     likesLabel,
                     commentsLabel,
                     likeButton);
-
-                await ShowToastAsync(
-                    liked
-                        ? "You liked this post"
-                        : "Like removed");
             }
             catch (Exception ex)
             {
@@ -968,43 +1127,33 @@ public class DashboardPage : ContentPage
 
         var actions = new HorizontalStackLayout
         {
-            Spacing = 12,
+            Spacing = 15,
+            Padding = new Thickness(12, 0),
             Children =
             {
                 likeButton,
                 commentButton,
-                shareLabel
+                shareButton
             }
         };
 
         var postCard = new VerticalStackLayout
         {
-            Spacing = 11,
-            Padding = new Thickness(12),
+            Spacing = 12,
+            Padding = new Thickness(0, 8, 0, 12),
+            BackgroundColor = Colors.Transparent,
             Children =
             {
                 postHeader,
                 postContent,
                 statistics,
-                new BoxView
-                {
-                    HeightRequest = 1,
-                    Color = Color.FromArgb("#344158")
-                },
                 actions,
-                commentsPanel
+                new VerticalStackLayout
+                {
+                    Padding = new Thickness(12, 0),
+                    Children = { commentsPanel }
+                }
             }
-        };
-
-        var card = new Frame
-        {
-            BackgroundColor = cardColor,
-            BorderColor = Colors.Transparent,
-            CornerRadius = 0,
-            Padding = 0,
-            HasShadow = false,
-            Margin = new Thickness(0, 4),
-            Content = postCard
         };
 
         _ = RefreshPostActivityAsync(
@@ -1013,9 +1162,10 @@ public class DashboardPage : ContentPage
             commentsLabel,
             likeButton);
 
-        return card;
+        return postCard;
     }
 
+    // LIKE AND COMMENT COUNTS
     private async Task RefreshPostActivityAsync(
         string postId,
         Label likesLabel,
@@ -1045,8 +1195,8 @@ public class DashboardPage : ContentPage
         {
             MainThread.BeginInvokeOnMainThread(() =>
             {
-                likesLabel.Text = "Likes could not load";
-                commentsLabel.Text = "Comments could not load";
+                likesLabel.Text = "Likes unavailable";
+                commentsLabel.Text = "Comments unavailable";
             });
 
             System.Diagnostics.Debug.WriteLine(
@@ -1101,7 +1251,7 @@ public class DashboardPage : ContentPage
             {
                 Text = "↓ Download",
                 BackgroundColor = Color.FromArgb("#26354D"),
-                TextColor = Colors.White,
+                TextColor = Color.FromArgb("#D4AF37"),
                 CornerRadius = 9,
                 HorizontalOptions = LayoutOptions.Fill
             };
@@ -1110,7 +1260,7 @@ public class DashboardPage : ContentPage
             {
                 Text = "⚑ Report",
                 BackgroundColor = Color.FromArgb("#542D39"),
-                TextColor = Colors.White,
+                TextColor = Color.FromArgb("#D4AF37"),
                 CornerRadius = 9,
                 HorizontalOptions = LayoutOptions.Fill
             };
@@ -1119,7 +1269,7 @@ public class DashboardPage : ContentPage
             {
                 Text = "✕ Close",
                 BackgroundColor = Color.FromArgb("#26354D"),
-                TextColor = Colors.White,
+                TextColor = Color.FromArgb("#D4AF37"),
                 CornerRadius = 9,
                 HorizontalOptions = LayoutOptions.Fill
             };
@@ -1181,7 +1331,6 @@ public class DashboardPage : ContentPage
             Grid.SetRow(image, 1);
         }
 
-        // DOWNLOAD TO ANDROID GALLERY
         private async Task DownloadImageAsync()
         {
             if (isDownloading)
@@ -1217,7 +1366,7 @@ public class DashboardPage : ContentPage
                 };
 
                 string fileName =
-                    "MagungaHigh_" +
+                    "Zenova_" +
                     DateTime.Now.ToString("yyyyMMdd_HHmmss") +
                     extension;
 
@@ -1243,7 +1392,7 @@ public class DashboardPage : ContentPage
 
                 await DisplayAlert(
                     "Download complete",
-                    "The image has been saved to Pictures/MagungaHigh.",
+                    "The image has been saved to Pictures/Zenova.",
                     "OK");
             }
             catch (Exception ex)
@@ -1279,22 +1428,22 @@ public class DashboardPage : ContentPage
             {
                 values.Put(
                     "relative_path",
-                    "Pictures/MagungaHigh");
+                    "Pictures/Zenova");
             }
 
             Android.Net.Uri? imageCollection =
                 MediaStore.Images.Media.ExternalContentUri;
 
-            Android.Net.Uri? imageUri =
+            Android.Net.Uri? galleryImageUri =
                 resolver.Insert(imageCollection, values);
 
-            if (imageUri == null)
+            if (galleryImageUri == null)
                 throw new Exception("Android could not create the gallery file.");
 
             try
             {
                 using Stream? output =
-                    resolver.OpenOutputStream(imageUri);
+                    resolver.OpenOutputStream(galleryImageUri);
 
                 if (output == null)
                     throw new Exception("Could not open the gallery file.");
@@ -1304,7 +1453,7 @@ public class DashboardPage : ContentPage
             }
             catch
             {
-                resolver.Delete(imageUri, null, null);
+                resolver.Delete(galleryImageUri, null, null);
                 throw;
             }
         }
@@ -1349,7 +1498,7 @@ public class DashboardPage : ContentPage
 
                 attachmentPath = Path.Combine(
                     FileSystem.CacheDirectory,
-                    "MagungaHigh_Report_" +
+                    "Zenova_Report_" +
                     DateTime.Now.ToString("yyyyMMdd_HHmmss") +
                     extension);
 
@@ -1359,13 +1508,13 @@ public class DashboardPage : ContentPage
 
                 var message = new EmailMessage
                 {
-                    Subject = "Magunga High image report",
+                    Subject = "Zenova image report",
                     Body =
                         "Hello Superadmin,\n\n" +
-                        "I would like to report this image from the Magunga High community feed.\n\n" +
+                        "I would like to report this image from the Zenova community feed.\n\n" +
                         "Image URL:\n" + imageUri.AbsoluteUri +
                         "\n\nPlease review this image.\n\n" +
-                        "Sent from the Magunga High app.",
+                        "Sent from the Zenova app.",
                     To = new List<string>
                     {
                         "felixak477@gmail.com"
