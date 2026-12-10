@@ -38,8 +38,9 @@ public class DashboardPage : ContentPage
     private bool preserveFeedPosition;
 
     private bool isLoading;
-    private bool animatePlus;
+    private bool isTogglingMenu;
 
+    private CancellationTokenSource? pageCancellation;
     private CancellationTokenSource? toastCancellation;
 
     private const string SuperAdminEmail = "felixak477@gmail.com";
@@ -82,12 +83,32 @@ public class DashboardPage : ContentPage
 
         plusButton.Clicked += async (s, e) =>
         {
-            plusMenu.IsVisible = !plusMenu.IsVisible;
+            if (isTogglingMenu)
+                return;
 
-            if (plusMenu.IsVisible)
-                await plusMenu.FadeTo(1, 180);
-            else
-                await plusMenu.FadeTo(0, 120);
+            isTogglingMenu = true;
+            try
+            {
+                if (!plusMenu.IsVisible)
+                {
+                    plusMenu.Opacity = 0;
+                    plusMenu.IsVisible = true;
+                    await plusMenu.FadeTo(1, 180);
+                }
+                else
+                {
+                    await plusMenu.FadeTo(0, 120);
+                    plusMenu.IsVisible = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Menu toggle error: " + ex);
+            }
+            finally
+            {
+                isTogglingMenu = false;
+            }
         };
 
         toastLabel = new Label
@@ -139,7 +160,6 @@ public class DashboardPage : ContentPage
         Grid.SetRow(content, 2);
 
         var root = new Grid();
-
         root.Children.Add(mainLayout);
         root.Children.Add(toastFrame);
 
@@ -150,8 +170,11 @@ public class DashboardPage : ContentPage
     {
         base.OnAppearing();
 
-        animatePlus = true;
-        _ = AnimatePlusButtonAsync();
+        pageCancellation?.Cancel();
+        pageCancellation?.Dispose();
+        pageCancellation = new CancellationTokenSource();
+
+        _ = AnimatePlusButtonAsync(pageCancellation.Token);
 
         if (preserveFeedPosition)
         {
@@ -159,12 +182,15 @@ public class DashboardPage : ContentPage
 
             if (homeScrollView != null)
             {
-                await Task.Delay(120);
-
-                await homeScrollView.ScrollToAsync(
-                    0,
-                    savedScrollY,
-                    false);
+                try
+                {
+                    await Task.Delay(120, pageCancellation.Token);
+                    await homeScrollView.ScrollToAsync(0, savedScrollY, false);
+                }
+                catch (TaskCanceledException)
+                {
+                    // Page disappeared before scroll restoration completed.
+                }
             }
         }
         else if (postsContainer.Children.Count == 0)
@@ -175,8 +201,13 @@ public class DashboardPage : ContentPage
 
     protected override void OnDisappearing()
     {
-        animatePlus = false;
+        pageCancellation?.Cancel();
+        pageCancellation?.Dispose();
+        pageCancellation = null;
+
         toastCancellation?.Cancel();
+        toastCancellation?.Dispose();
+        toastCancellation = null;
 
         base.OnDisappearing();
     }
@@ -193,12 +224,10 @@ public class DashboardPage : ContentPage
         toastFrame.IsVisible = true;
         toastFrame.Opacity = 0;
 
-        await toastFrame.FadeTo(1, 180);
-
         try
         {
+            await toastFrame.FadeTo(1, 180);
             await Task.Delay(1700, token);
-
             await toastFrame.FadeTo(0, 250);
             toastFrame.IsVisible = false;
         }
@@ -274,19 +303,35 @@ public class DashboardPage : ContentPage
         };
     }
 
-    private async Task AnimatePlusButtonAsync()
+    private async Task AnimatePlusButtonAsync(CancellationToken token)
     {
-        while (animatePlus)
+        while (!token.IsCancellationRequested)
         {
             try
             {
                 await plusButton.ScaleTo(1.09, 700);
+                if (token.IsCancellationRequested)
+                    break;
+
                 await plusButton.ScaleTo(1.0, 700);
+            }
+            catch (TaskCanceledException)
+            {
+                break;
             }
             catch
             {
                 break;
             }
+        }
+
+        try
+        {
+            plusButton.Scale = 1.0;
+        }
+        catch
+        {
+            // Ignore if view is already torn down.
         }
     }
 
@@ -540,35 +585,12 @@ public class DashboardPage : ContentPage
             Padding = new Thickness(15, 4, 15, 8)
         };
 
-        stories.Children.Add(BuildStoryItem(
-            "+",
-            "Your story",
-            true));
-
-        stories.Children.Add(BuildStoryItem(
-            "A",
-            "Alex",
-            false));
-
-        stories.Children.Add(BuildStoryItem(
-            "J",
-            "James",
-            false));
-
-        stories.Children.Add(BuildStoryItem(
-            "M",
-            "Mary",
-            false));
-
-        stories.Children.Add(BuildStoryItem(
-            "S",
-            "Sarah",
-            false));
-
-        stories.Children.Add(BuildStoryItem(
-            "D",
-            "Daniel",
-            false));
+        stories.Children.Add(BuildStoryItem("+", "Your story", true));
+        stories.Children.Add(BuildStoryItem("A", "Alex", false));
+        stories.Children.Add(BuildStoryItem("J", "James", false));
+        stories.Children.Add(BuildStoryItem("M", "Mary", false));
+        stories.Children.Add(BuildStoryItem("S", "Sarah", false));
+        stories.Children.Add(BuildStoryItem("D", "Daniel", false));
 
         return new VerticalStackLayout
         {
@@ -903,7 +925,7 @@ public class DashboardPage : ContentPage
                 {
                     Source = ImageSource.FromUri(imageUri),
                     Aspect = Aspect.AspectFill,
-                    HorizontalOptions = LayoutOptions.FillAndExpand,
+                    HorizontalOptions = LayoutOptions.Fill,
                     HeightRequest = 340,
                     Margin = new Thickness(0)
                 };
@@ -1066,7 +1088,7 @@ public class DashboardPage : ContentPage
 
             try
             {
-                bool liked = await postService.ToggleLikeAsync(post.PostId);
+                await postService.ToggleLikeAsync(post.PostId);
 
                 await RefreshPostActivityAsync(
                     post.PostId,
@@ -1230,7 +1252,10 @@ public class DashboardPage : ContentPage
     // FULL IMAGE VIEWER
     private class PhotoViewerPage : ContentPage
     {
-        private static readonly HttpClient http = new();
+        private static readonly HttpClient http = new()
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
 
         private readonly Uri imageUri;
 
@@ -1419,6 +1444,9 @@ public class DashboardPage : ContentPage
             var context = Android.App.Application.Context;
             var resolver = context.ContentResolver;
 
+            if (resolver == null)
+                throw new Exception("Android ContentResolver is unavailable.");
+
             var values = new ContentValues();
             values.Put("display_name", fileName);
             values.Put("mime_type", mimeType);
@@ -1517,7 +1545,7 @@ public class DashboardPage : ContentPage
                         "Sent from the Zenova app.",
                     To = new List<string>
                     {
-                        "felixak477@gmail.com"
+                        SuperAdminEmail
                     }
                 };
 
