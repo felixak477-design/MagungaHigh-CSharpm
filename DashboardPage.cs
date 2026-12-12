@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 
 #if ANDROID
 using Android.Content;
+using Android.Media;
 using Android.Provider;
 #endif
 
@@ -28,6 +29,7 @@ public class DashboardPage : ContentPage
     private readonly CommunityPostService postService = new();
 
     private readonly VerticalStackLayout postsContainer;
+    private readonly HorizontalStackLayout storiesRow;
     private readonly Button plusButton;
     private readonly VerticalStackLayout plusMenu;
 
@@ -56,6 +58,12 @@ public class DashboardPage : ContentPage
         postsContainer = new VerticalStackLayout
         {
             Spacing = 22
+        };
+
+        storiesRow = new HorizontalStackLayout
+        {
+            Spacing = 17,
+            Padding = new Thickness(15, 4, 15, 8)
         };
 
         plusButton = new Button
@@ -165,6 +173,7 @@ public class DashboardPage : ContentPage
         root.Children.Add(toastFrame);
 
         Content = root;
+        RebuildStories();
     }
 
     protected override async void OnAppearing()
@@ -196,7 +205,7 @@ public class DashboardPage : ContentPage
         }
         else if (postsContainer.Children.Count == 0)
         {
-            await LoadHomePostsAsync();
+            await LoadHomePostsAsync(forceRefresh: false);
         }
     }
 
@@ -237,6 +246,54 @@ public class DashboardPage : ContentPage
             toastFrame.Opacity = 0;
             toastFrame.IsVisible = false;
         }
+    }
+
+    // SOFT BUBBLE SOUND ON LIKE
+    private static void PlayBubbleSound()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+#if ANDROID
+                const int sampleRate = 22050;
+                const double durationSec = 0.065;
+                int sampleCount = (int)(sampleRate * durationSec);
+                short[] samples = new short[sampleCount];
+
+                // Pitch-swept sine wave with smooth envelope for a soft bubble pop
+                double phase = 0;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    double progress = (double)i / sampleCount;
+                    double freq = 340.0 + (460.0 * progress * progress);
+                    double envelope = Math.Sin(progress * Math.PI);
+                    phase += (2.0 * Math.PI * freq) / sampleRate;
+                    double sample = Math.Sin(phase) * envelope * 0.14;
+                    samples[i] = (short)(sample * short.MaxValue);
+                }
+
+                int bufferSize = sampleCount * sizeof(short);
+                var track = new AudioTrack(
+                    Android.Media.Stream.Music,
+                    sampleRate,
+                    ChannelOut.Mono,
+                    Android.Media.Encoding.Pcm16bit,
+                    bufferSize,
+                    AudioTrackMode.Static);
+
+                track.Write(samples, 0, sampleCount);
+                track.Play();
+                Thread.Sleep(85);
+                track.Stop();
+                track.Release();
+#endif
+            }
+            catch
+            {
+                // Ignore audio hardware errors silently.
+            }
+        });
     }
 
     // ZENOVA HEADER
@@ -364,10 +421,7 @@ public class DashboardPage : ContentPage
 
         AddMenuOption(menu, "◉  Add Story", async () =>
         {
-            await DisplayAlert(
-                "Stories",
-                "Story creation will be connected later.",
-                "OK");
+            await PromptAddStoryAsync();
         });
 
         AddMenuOption(menu, "▶  Reels", async () =>
@@ -420,7 +474,7 @@ public class DashboardPage : ContentPage
         menu.Children.Add(button);
     }
 
-    // SINGLE TOP NAVIGATION
+    // TOP NAVIGATION (5 ITEMS: Home, Friends, Messages, Alerts, Profile)
     private View BuildTopNavigation()
     {
         var navigation = new Grid
@@ -439,12 +493,12 @@ public class DashboardPage : ContentPage
 
         string[] names =
         {
-            "Home", "Discover", "Messages", "Alerts", "Profile"
+            "Home", "Friends", "Messages", "Alerts", "Profile"
         };
 
         string[] icons =
         {
-            "⌂", "◎", "✉", "♢", "●"
+            "⌂", "❖", "✉", "♢", "●"
         };
 
         for (int i = 0; i < names.Length; i++)
@@ -499,11 +553,14 @@ public class DashboardPage : ContentPage
         switch (section)
         {
             case "Home":
-                if (postsContainer.Children.Count == 0)
-                    await LoadHomePostsAsync();
+                if (homeScrollView != null)
+                    await homeScrollView.ScrollToAsync(0, 0, true);
+
+                _ = ShowToastAsync("Refreshing feed...");
+                await LoadHomePostsAsync(forceRefresh: true);
                 break;
 
-            case "Discover":
+            case "Friends":
                 await Navigation.PushAsync(new CommunityPage());
                 break;
 
@@ -577,22 +634,9 @@ public class DashboardPage : ContentPage
         return homeScrollView;
     }
 
-    // STORIES VISUAL SECTION
+    // STORIES SECTION (NAMES ONLY APPEAR WHEN USER ADDS STORIES)
     private View BuildStoriesSection()
     {
-        var stories = new HorizontalStackLayout
-        {
-            Spacing = 17,
-            Padding = new Thickness(15, 4, 15, 8)
-        };
-
-        stories.Children.Add(BuildStoryItem("+", "Your story", true));
-        stories.Children.Add(BuildStoryItem("A", "Alex", false));
-        stories.Children.Add(BuildStoryItem("J", "James", false));
-        stories.Children.Add(BuildStoryItem("M", "Mary", false));
-        stories.Children.Add(BuildStoryItem("S", "Sarah", false));
-        stories.Children.Add(BuildStoryItem("D", "Daniel", false));
-
         return new VerticalStackLayout
         {
             Spacing = 8,
@@ -611,16 +655,80 @@ public class DashboardPage : ContentPage
                 {
                     Orientation = ScrollOrientation.Horizontal,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-                    Content = stories
+                    Content = storiesRow
                 }
             }
         };
     }
 
-    private View BuildStoryItem(
-        string initial,
-        string name,
-        bool isOwnStory)
+    private void RebuildStories()
+    {
+        storiesRow.Children.Clear();
+        storiesRow.Children.Add(BuildAddStoryItem());
+    }
+
+    private View BuildAddStoryItem()
+    {
+        var circle = new Frame
+        {
+            WidthRequest = 65,
+            HeightRequest = 65,
+            CornerRadius = 33,
+            Padding = 0,
+            HasShadow = false,
+            BackgroundColor = cardColor,
+            BorderColor = gold,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
+            Content = new Label
+            {
+                Text = "+",
+                FontSize = 27,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = gold,
+                HorizontalTextAlignment = TextAlignment.Center,
+                VerticalTextAlignment = TextAlignment.Center
+            }
+        };
+
+        var item = new VerticalStackLayout
+        {
+            Spacing = 5,
+            WidthRequest = 70,
+            HorizontalOptions = LayoutOptions.Center,
+            Children = { circle }
+        };
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (s, e) => await PromptAddStoryAsync();
+        item.GestureRecognizers.Add(tap);
+
+        return item;
+    }
+
+    private async Task PromptAddStoryAsync()
+    {
+        string? storyName = await DisplayPromptAsync(
+            "Add Story",
+            "Enter a name or title for your story:",
+            "Add",
+            "Cancel",
+            "Story name",
+            maxLength: 20,
+            keyboard: Keyboard.Text);
+
+        if (string.IsNullOrWhiteSpace(storyName))
+            return;
+
+        string cleanName = storyName.Trim();
+        string initial = cleanName.Substring(0, 1).ToUpper();
+
+        storiesRow.Children.Add(BuildAddedStoryItem(initial, cleanName));
+        PlayBubbleSound();
+        _ = ShowToastAsync("Story added");
+    }
+
+    private View BuildAddedStoryItem(string initial, string name)
     {
         var circle = new Frame
         {
@@ -664,17 +772,8 @@ public class DashboardPage : ContentPage
         };
 
         var tap = new TapGestureRecognizer();
-
         tap.Tapped += async (s, e) =>
-        {
-            await DisplayAlert(
-                "Stories",
-                isOwnStory
-                    ? "Your story creation will be connected later."
-                    : "Story viewing will be connected later.",
-                "OK");
-        };
-
+            await DisplayAlert(name, "Story preview will be connected later.", "OK");
         item.GestureRecognizers.Add(tap);
 
         return item;
@@ -729,7 +828,7 @@ public class DashboardPage : ContentPage
     }
 
     // LOAD POSTS
-    private async Task LoadHomePostsAsync()
+    private async Task LoadHomePostsAsync(bool forceRefresh = false)
     {
         if (isLoading)
             return;
@@ -758,7 +857,7 @@ public class DashboardPage : ContentPage
         try
         {
             List<CommunityPostItem> posts =
-                await postService.GetLatestPostsAsync();
+                await postService.GetLatestPostsAsync(forceRefresh);
 
             postsContainer.Children.Clear();
 
@@ -804,7 +903,7 @@ public class DashboardPage : ContentPage
 
             retryButton.Clicked += async (s, e) =>
             {
-                await LoadHomePostsAsync();
+                await LoadHomePostsAsync(forceRefresh: true);
             };
 
             postsContainer.Children.Add(retryButton);
@@ -818,7 +917,7 @@ public class DashboardPage : ContentPage
         }
     }
 
-    // POST DESIGN (INSTANT LIKES & INSTANT COMMENTS)
+    // POST DESIGN (SQUIRCLE PROFILE PIC + INSTANT LIKES & COMMENTS)
     private View BuildPost(CommunityPostItem post)
     {
         var authorDetails = new VerticalStackLayout
@@ -845,34 +944,53 @@ public class DashboardPage : ContentPage
             }
         };
 
-        View avatar;
+        var squircleShape = new RoundRectangle { CornerRadius = 14 };
+
+        Border avatar;
 
         if (!string.IsNullOrWhiteSpace(post.AuthorPhotoURL) &&
             Uri.TryCreate(post.AuthorPhotoURL, UriKind.Absolute, out Uri? photoUri))
         {
-            avatar = new Image
+            avatar = new Border
             {
-                Source = ImageSource.FromUri(photoUri),
-                WidthRequest = 45,
-                HeightRequest = 45,
-                Aspect = Aspect.AspectFill
+                WidthRequest = 46,
+                HeightRequest = 46,
+                Padding = 0,
+                BackgroundColor = cardColor,
+                Stroke = gold.WithAlpha(0.45f),
+                StrokeThickness = 1.5,
+                StrokeShape = squircleShape,
+                Content = new Image
+                {
+                    Source = ImageSource.FromUri(photoUri),
+                    Aspect = Aspect.AspectFill,
+                    HorizontalOptions = LayoutOptions.Fill,
+                    VerticalOptions = LayoutOptions.Fill
+                }
             };
         }
         else
         {
-            avatar = new Label
+            avatar = new Border
             {
-                Text = string.IsNullOrWhiteSpace(post.Nickname)
-                    ? "?"
-                    : post.Nickname.Substring(0, 1).ToUpper(),
-                FontSize = 19,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = navy,
-                HorizontalTextAlignment = TextAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center,
+                WidthRequest = 46,
+                HeightRequest = 46,
+                Padding = 0,
                 BackgroundColor = gold,
-                WidthRequest = 45,
-                HeightRequest = 45
+                Stroke = gold.WithAlpha(0.6f),
+                StrokeThickness = 1,
+                StrokeShape = new RoundRectangle { CornerRadius = 14 },
+                Content = new Label
+                {
+                    Text = string.IsNullOrWhiteSpace(post.Nickname)
+                        ? "?"
+                        : post.Nickname.Substring(0, 1).ToUpper(),
+                    FontSize = 19,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = navy,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    VerticalTextAlignment = TextAlignment.Center
+                }
             };
         }
 
@@ -1199,12 +1317,16 @@ public class DashboardPage : ContentPage
             likeButton.TextColor = isLiked ? Color.FromArgb("#FF6B8A") : gold;
         }
 
-        // INSTANT LIKE: Updates UI directly without waiting for Firebase
+        // INSTANT LIKE: Updates UI directly + soft bubble sound without waiting for Firebase
         likeButton.Clicked += (s, e) =>
         {
-            isLiked = !isLiked;
+            bool willLike = !isLiked;
+            isLiked = willLike;
             currentLikes = Math.Max(0, currentLikes + (isLiked ? 1 : -1));
             UpdateCountsAndLikeUi();
+
+            if (willLike)
+                PlayBubbleSound();
 
             _ = AnimateTapAsync(likeButton);
             _ = SendLikeInBackgroundAsync(post.PostId);
