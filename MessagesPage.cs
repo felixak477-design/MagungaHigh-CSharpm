@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls.Shapes;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MagungaHigh;
@@ -22,21 +23,45 @@ public class MessagesPage : ContentPage
     private sealed class ChatEntryModel
     {
         public required string Name { get; init; }
-        public required string LastMessage { get; init; }
+        public required string LastMessage { get; set; }
+        public required string Time { get; set; }
+        public int Unread { get; set; }
+        public bool IsSent { get; set; }
+        public bool IsRead { get; set; }
+        public required Border CardView { get; init; }
+        public required Label LastMessageLabel { get; init; }
+        public required Label TimeLabel { get; init; }
+        public required Label TickLabel { get; init; }
+        public List<ConversationMessage> Thread { get; } = new();
+    }
+
+    private sealed class ConversationMessage
+    {
+        public required string Sender { get; init; }
+        public required string Text { get; init; }
         public required string Time { get; init; }
-        public int Unread { get; init; }
-        public required View RowView { get; init; }
+        public bool IsOutgoing { get; init; }
+        public bool IsSent { get; set; }
+        public bool IsRead { get; set; }
     }
 
     private readonly List<ChatEntryModel> chats = new();
     private readonly VerticalStackLayout chatList;
     private readonly VerticalStackLayout emptyStateView;
+    private readonly Grid menuOverlay;
     private readonly Border menuPanel;
     private readonly Entry searchEntry;
+    private readonly Label liveStatusLabel;
+    private readonly Border liveBadge;
+
+    private Button? menuButtonRef;
+    private Button? autoSyncMenuButton;
 
     private string activeFilter = "All";
     private string searchQuery = string.Empty;
     private bool isTogglingMenu;
+    private bool autoSyncEnabled = true;
+    private CancellationTokenSource? liveSyncCts;
 
     private readonly Button allFilterButton;
     private readonly Button unreadFilterButton;
@@ -51,7 +76,7 @@ public class MessagesPage : ContentPage
         chatList = new VerticalStackLayout
         {
             Spacing = 8,
-            Padding = new Thickness(14, 6, 14, 84)
+            Padding = new Thickness(14, 6, 14, 88)
         };
 
         emptyStateView = new VerticalStackLayout
@@ -88,6 +113,27 @@ public class MessagesPage : ContentPage
                     HorizontalTextAlignment = TextAlignment.Center
                 }
             }
+        };
+
+        liveStatusLabel = new Label
+        {
+            Text = "● Live",
+            FontSize = 11,
+            FontFamily = BodyFont,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = gold,
+            VerticalTextAlignment = TextAlignment.Center
+        };
+
+        liveBadge = new Border
+        {
+            BackgroundColor = elevatedCard,
+            Stroke = gold.WithAlpha(0.45f),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 10 },
+            Padding = new Thickness(8, 3),
+            VerticalOptions = LayoutOptions.Center,
+            Content = liveStatusLabel
         };
 
         menuPanel = BuildCompactMenu();
@@ -160,7 +206,25 @@ public class MessagesPage : ContentPage
 
         newChatButton.Clicked += async (s, e) =>
         {
-            await ShowFeature("New Chat", "Start a direct or group conversation.");
+            string? recipient = await DisplayPromptAsync(
+                "New Chat",
+                "Enter member or group name:",
+                "Start",
+                "Cancel",
+                "Name",
+                maxLength: 40,
+                keyboard: Keyboard.Text);
+
+            if (!string.IsNullOrWhiteSpace(recipient))
+            {
+                AddChat(
+                    recipient.Trim(),
+                    "Started a conversation",
+                    "Just now",
+                    unread: 0,
+                    isSent: true,
+                    isRead: false);
+            }
         };
 
         var mainStack = new Grid
@@ -186,7 +250,7 @@ public class MessagesPage : ContentPage
         mainStack.Add(chatScroll);
         Grid.SetRow(chatScroll, 3);
 
-        var menuOverlay = new Grid
+        menuOverlay = new Grid
         {
             Padding = new Thickness(0, 56, 14, 0),
             InputTransparent = false,
@@ -194,9 +258,12 @@ public class MessagesPage : ContentPage
             Children = { menuPanel }
         };
 
-        // Keep menuPanel clickable while allowing taps outside to dismiss
         var backdropTap = new TapGestureRecognizer();
-        backdropTap.Tapped += async (s, e) => await CloseMenuAsync();
+        backdropTap.Tapped += async (s, e) =>
+        {
+            await CloseMenuAsync();
+            menuOverlay.IsVisible = false;
+        };
         menuOverlay.GestureRecognizers.Add(backdropTap);
 
         menuButtonRef!.Clicked += async (s, e) =>
@@ -221,7 +288,113 @@ public class MessagesPage : ContentPage
         Content = root;
     }
 
-    private Button? menuButtonRef;
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        StartLiveSyncLoop();
+    }
+
+    protected override void OnDisappearing()
+    {
+        StopLiveSyncLoop();
+        base.OnDisappearing();
+    }
+
+    private void StartLiveSyncLoop()
+    {
+        StopLiveSyncLoop();
+        if (!autoSyncEnabled)
+        {
+            liveStatusLabel.Text = "○ Paused";
+            liveStatusLabel.TextColor = muted;
+            return;
+        }
+
+        liveSyncCts = new CancellationTokenSource();
+        CancellationToken token = liveSyncCts.Token;
+
+        liveStatusLabel.Text = "● Live";
+        liveStatusLabel.TextColor = gold;
+
+        _ = Task.Run(async () =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(4000, token);
+                    if (token.IsCancellationRequested)
+                        break;
+
+                    MainThread.BeginInvokeOnMainThread(() =>
+                    {
+                        RefreshLiveTickStates();
+                    });
+                }
+                catch (TaskCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    // Ignore transient loop errors.
+                }
+            }
+        }, token);
+    }
+
+    private void StopLiveSyncLoop()
+    {
+        liveSyncCts?.Cancel();
+        liveSyncCts?.Dispose();
+        liveSyncCts = null;
+    }
+
+    private void RefreshLiveTickStates()
+    {
+        bool changed = false;
+
+        foreach (ChatEntryModel chat in chats)
+        {
+            if (chat.IsSent && !chat.IsRead)
+            {
+                chat.IsRead = true;
+                UpdateTickDisplay(chat.TickLabel, isSent: true, isRead: true);
+                changed = true;
+            }
+
+            foreach (ConversationMessage msg in chat.Thread)
+            {
+                if (msg.IsOutgoing && msg.IsSent && !msg.IsRead)
+                {
+                    msg.IsRead = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            liveStatusLabel.Text = "● Synced";
+            liveStatusLabel.TextColor = gold;
+        }
+    }
+
+    private static string FormatDeliveryTick(bool isSent, bool isRead)
+    {
+        if (isRead)
+            return "✓✓";
+        if (isSent)
+            return "✓";
+        return string.Empty;
+    }
+
+    private void UpdateTickDisplay(Label tickLabel, bool isSent, bool isRead)
+    {
+        string text = FormatDeliveryTick(isSent, isRead);
+        tickLabel.Text = text;
+        tickLabel.IsVisible = !string.IsNullOrEmpty(text);
+        tickLabel.TextColor = isRead ? gold : muted;
+    }
 
     private View BuildHeader()
     {
@@ -254,7 +427,7 @@ public class MessagesPage : ContentPage
             FontAttributes = FontAttributes.Bold,
             TextColor = gold,
             VerticalOptions = LayoutOptions.Center,
-            Margin = new Thickness(10, 0, 0, 0)
+            Margin = new Thickness(10, 0, 4, 0)
         };
 
         menuButtonRef = new Button
@@ -276,7 +449,7 @@ public class MessagesPage : ContentPage
         {
             Spacing = 2,
             VerticalOptions = LayoutOptions.Center,
-            Children = { backButton, headerTitle }
+            Children = { backButton, headerTitle, liveBadge }
         };
 
         var header = new Grid
@@ -301,6 +474,14 @@ public class MessagesPage : ContentPage
 
     private View BuildSearchBar()
     {
+        var searchIcon = new Label
+        {
+            Text = "⌕",
+            FontSize = 18,
+            TextColor = mutedGold,
+            VerticalOptions = LayoutOptions.Center
+        };
+
         var clearButton = new Button
         {
             Text = "✕",
@@ -326,22 +507,16 @@ public class MessagesPage : ContentPage
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto)
             },
-            ColumnSpacing = 8,
-            Children =
-            {
-                new Label
-                {
-                    Text = "⌕",
-                    FontSize = 18,
-                    TextColor = mutedGold,
-                    VerticalOptions = LayoutOptions.Center
-                },
-                searchEntry,
-                clearButton
-            }
+            ColumnSpacing = 8
         };
 
-        Grid.SetColumn(innerGrid.Children[1], 1);
+        innerGrid.Add(searchIcon);
+        Grid.SetColumn(searchIcon, 0);
+
+        innerGrid.Add(searchEntry);
+        Grid.SetColumn(searchEntry, 1);
+
+        innerGrid.Add(clearButton);
         Grid.SetColumn(clearButton, 2);
 
         return new Border
@@ -436,13 +611,11 @@ public class MessagesPage : ContentPage
 
         foreach (ChatEntryModel item in results)
         {
-            chatList.Children.Add(item.RowView);
+            chatList.Children.Add(item.CardView);
         }
 
         emptyStateView.IsVisible = results.Count == 0;
     }
-
-    // COMPACT POPUP MENU
 
     private Border BuildCompactMenu()
     {
@@ -450,6 +623,16 @@ public class MessagesPage : ContentPage
         {
             Spacing = 2
         };
+
+        autoSyncMenuButton = CreateMenuButton(
+            autoSyncEnabled ? "● Auto-Sync: ON" : "○ Auto-Sync: OFF",
+            async () =>
+            {
+                autoSyncEnabled = !autoSyncEnabled;
+                autoSyncMenuButton.Text = autoSyncEnabled ? "● Auto-Sync: ON" : "○ Auto-Sync: OFF";
+                StartLiveSyncLoop();
+                await Task.CompletedTask;
+            });
 
         (string Title, Func<Task> Action)[] menuItems =
         {
@@ -459,6 +642,9 @@ public class MessagesPage : ContentPage
             ("▤  Archived Chats", () => ShowFeature("Archived Chats", "Your archived conversations will appear here."))
         };
 
+        itemsStack.Children.Add(autoSyncMenuButton);
+        itemsStack.Children.Add(CreateMenuDivider());
+
         for (int i = 0; i < menuItems.Length; i++)
         {
             var (title, action) = menuItems[i];
@@ -466,18 +652,13 @@ public class MessagesPage : ContentPage
 
             if (i < menuItems.Length - 1)
             {
-                itemsStack.Children.Add(new BoxView
-                {
-                    HeightRequest = 1,
-                    Color = gold.WithAlpha(0.14f),
-                    Margin = new Thickness(8, 1)
-                });
+                itemsStack.Children.Add(CreateMenuDivider());
             }
         }
 
         return new Border
         {
-            WidthRequest = 205,
+            WidthRequest = 210,
             Padding = new Thickness(6),
             BackgroundColor = elevatedCard,
             Stroke = gold.WithAlpha(0.35f),
@@ -493,6 +674,16 @@ public class MessagesPage : ContentPage
                 Opacity = 0.45f
             },
             Content = itemsStack
+        };
+    }
+
+    private BoxView CreateMenuDivider()
+    {
+        return new BoxView
+        {
+            HeightRequest = 1,
+            Color = gold.WithAlpha(0.14f),
+            Margin = new Thickness(8, 1)
         };
     }
 
@@ -516,6 +707,7 @@ public class MessagesPage : ContentPage
         {
             menuPanel.IsVisible = false;
             menuPanel.Opacity = 0;
+            menuOverlay.IsVisible = false;
             await action();
         };
 
@@ -562,13 +754,13 @@ public class MessagesPage : ContentPage
         await DisplayAlert(title, message, "OK");
     }
 
-    // CHAT LIST
-
     public void AddChat(
         string name,
         string lastMessage,
         string time,
-        int unread = 0)
+        int unread = 0,
+        bool isSent = false,
+        bool isRead = false)
     {
         string initial = !string.IsNullOrWhiteSpace(name)
             ? name.Substring(0, 1).ToUpper()
@@ -596,6 +788,16 @@ public class MessagesPage : ContentPage
             }
         };
 
+        var lastMessageLabel = new Label
+        {
+            Text = lastMessage,
+            TextColor = unread > 0 ? gold : muted,
+            FontSize = 13,
+            FontFamily = BodyFont,
+            MaxLines = 1,
+            LineBreakMode = LineBreakMode.TailTruncation
+        };
+
         var details = new VerticalStackLayout
         {
             Spacing = 4,
@@ -611,33 +813,42 @@ public class MessagesPage : ContentPage
                     FontAttributes = unread > 0 ? FontAttributes.Bold : FontAttributes.None,
                     LineBreakMode = LineBreakMode.TailTruncation
                 },
-                new Label
-                {
-                    Text = lastMessage,
-                    TextColor = unread > 0 ? gold : muted,
-                    FontSize = 13,
-                    FontFamily = BodyFont,
-                    MaxLines = 1,
-                    LineBreakMode = LineBreakMode.TailTruncation
-                }
+                lastMessageLabel
             }
         };
 
-        var rightSide = new VerticalStackLayout
-        {
-            Spacing = 6,
-            HorizontalOptions = LayoutOptions.End,
-            VerticalOptions = LayoutOptions.Center
-        };
-
-        rightSide.Children.Add(new Label
+        var timeLabel = new Label
         {
             Text = time,
             FontSize = 11,
             FontFamily = BodyFont,
             TextColor = unread > 0 ? gold : muted,
             HorizontalTextAlignment = TextAlignment.End
-        });
+        };
+
+        var tickLabel = new Label
+        {
+            FontSize = 11,
+            FontFamily = BodyFont,
+            FontAttributes = FontAttributes.Bold,
+            HorizontalTextAlignment = TextAlignment.End
+        };
+        UpdateTickDisplay(tickLabel, isSent, isRead);
+
+        var metaRow = new HorizontalStackLayout
+        {
+            Spacing = 4,
+            HorizontalOptions = LayoutOptions.End,
+            Children = { tickLabel, timeLabel }
+        };
+
+        var rightSide = new VerticalStackLayout
+        {
+            Spacing = 6,
+            HorizontalOptions = LayoutOptions.End,
+            VerticalOptions = LayoutOptions.Center,
+            Children = { metaRow }
+        };
 
         if (unread > 0)
         {
@@ -668,11 +879,16 @@ public class MessagesPage : ContentPage
                 new ColumnDefinition(GridLength.Star),
                 new ColumnDefinition(GridLength.Auto)
             },
-            ColumnSpacing = 12,
-            Children = { avatar, details, rightSide }
+            ColumnSpacing = 12
         };
 
+        rowGrid.Add(avatar);
+        Grid.SetColumn(avatar, 0);
+
+        rowGrid.Add(details);
         Grid.SetColumn(details, 1);
+
+        rowGrid.Add(rightSide);
         Grid.SetColumn(rightSide, 2);
 
         var card = new Border
@@ -685,25 +901,86 @@ public class MessagesPage : ContentPage
             Content = rowGrid
         };
 
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (s, e) =>
-        {
-            await DisplayAlert(
-                name,
-                "The chat conversation will be connected next.",
-                "OK");
-        };
-        card.GestureRecognizers.Add(tap);
-
-        chats.Add(new ChatEntryModel
+        var entry = new ChatEntryModel
         {
             Name = name,
             LastMessage = lastMessage,
             Time = time,
             Unread = unread,
-            RowView = card
+            IsSent = isSent,
+            IsRead = isRead,
+            CardView = card,
+            LastMessageLabel = lastMessageLabel,
+            TimeLabel = timeLabel,
+            TickLabel = tickLabel
+        };
+
+        entry.Thread.Add(new ConversationMessage
+        {
+            Sender = unread > 0 ? name : "You",
+            Text = lastMessage,
+            Time = time,
+            IsOutgoing = unread == 0,
+            IsSent = isSent || unread == 0,
+            IsRead = isRead
         });
 
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (s, e) =>
+        {
+            entry.Unread = 0;
+            card.BackgroundColor = cardColor;
+            card.Stroke = gold.WithAlpha(0.14f);
+
+            string threadPreview = string.Join(
+                "\n",
+                entry.Thread.TakeLast(5).Select(m =>
+                {
+                    string statusSuffix = m.IsOutgoing
+                        ? $" [{FormatDeliveryTick(m.IsSent, m.IsRead)}]"
+                        : string.Empty;
+                    return $"{m.Sender} ({m.Time}): {m.Text}{statusSuffix}";
+                }));
+
+            string? reply = await DisplayPromptAsync(
+                entry.Name,
+                string.IsNullOrWhiteSpace(threadPreview)
+                    ? "Send a message:"
+                    : threadPreview + "\n\nSend a reply:",
+                "Send",
+                "Close",
+                "Type a message...",
+                maxLength: 300,
+                keyboard: Keyboard.Text);
+
+            if (!string.IsNullOrWhiteSpace(reply))
+            {
+                string cleanReply = reply.Trim();
+                string nowLabel = DateTime.Now.ToString("HH:mm");
+
+                entry.Thread.Add(new ConversationMessage
+                {
+                    Sender = "You",
+                    Text = cleanReply,
+                    Time = nowLabel,
+                    IsOutgoing = true,
+                    IsSent = true,
+                    IsRead = false
+                });
+
+                entry.LastMessage = cleanReply;
+                entry.Time = nowLabel;
+                entry.IsSent = true;
+                entry.IsRead = false;
+
+                entry.LastMessageLabel.Text = cleanReply;
+                entry.TimeLabel.Text = nowLabel;
+                UpdateTickDisplay(entry.TickLabel, isSent: true, isRead: false);
+            }
+        };
+        card.GestureRecognizers.Add(tap);
+
+        chats.Add(entry);
         ApplyFilters();
     }
 }
