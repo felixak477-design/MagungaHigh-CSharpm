@@ -11,13 +11,14 @@ public class FirebaseSessionService
     private const string RefreshTokenKey = "firebase_refresh_token";
     private const string UserIdKey = "firebase_user_id";
     private const string EmailKey = "firebase_user_email";
+    private const string NicknameKey = "firebase_user_nickname";
     private const string ExpiryKey = "firebase_session_expiry";
 
     private static string RefreshUrl =>
         $"{FirebaseConfig.SecureTokenUrl}?key={FirebaseConfig.ApiKey}";
 
     // Save a successful login for up to 90 days.
-    public async Task SaveSessionAsync(AuthUser user)
+    public async Task SaveSessionAsync(AuthUser user, string? nickname = null)
     {
         var expiry = DateTimeOffset.UtcNow.AddDays(90);
 
@@ -29,6 +30,12 @@ public class FirebaseSessionService
 
         await SecureStorage.Default.SetAsync(
             EmailKey, user.Email);
+
+        if (!string.IsNullOrWhiteSpace(nickname))
+        {
+            await SecureStorage.Default.SetAsync(
+                NicknameKey, nickname.Trim());
+        }
 
         await SecureStorage.Default.SetAsync(
             ExpiryKey, expiry.ToString("O"));
@@ -96,6 +103,11 @@ public class FirebaseSessionService
         return newIdToken;
     }
 
+    public async Task<string> GetTokenOrEmptyAsync()
+    {
+        return await GetValidIdTokenAsync() ?? string.Empty;
+    }
+
     public async Task<string?> GetUserIdAsync()
     {
         return await SecureStorage.Default.GetAsync(UserIdKey);
@@ -106,12 +118,26 @@ public class FirebaseSessionService
         return await SecureStorage.Default.GetAsync(EmailKey);
     }
 
+    public async Task<string> GetNicknameAsync()
+    {
+        string? nickname = await SecureStorage.Default.GetAsync(NicknameKey);
+        if (!string.IsNullOrWhiteSpace(nickname))
+            return nickname;
+
+        string? email = await GetEmailAsync();
+        if (!string.IsNullOrWhiteSpace(email) && email.Contains('@'))
+            return email.Split('@')[0];
+
+        return "Member";
+    }
+
     // Manual logout or expired session.
     public async Task ClearSessionAsync()
     {
         SecureStorage.Default.Remove(RefreshTokenKey);
         SecureStorage.Default.Remove(UserIdKey);
         SecureStorage.Default.Remove(EmailKey);
+        SecureStorage.Default.Remove(NicknameKey);
         SecureStorage.Default.Remove(ExpiryKey);
     }
 
