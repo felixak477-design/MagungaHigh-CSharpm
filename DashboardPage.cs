@@ -26,6 +26,9 @@ public class DashboardPage : ContentPage
     private readonly Color cardColor = Color.FromArgb("#1C263A");
     private readonly Color mutedGold = Color.FromArgb("#C6A94A");
 
+    private const string HeadingFont = "Serif";
+    private const string BodyFont = "SansSerif";
+
     private readonly CommunityPostService postService = new();
 
     private readonly VerticalStackLayout postsContainer;
@@ -36,9 +39,12 @@ public class DashboardPage : ContentPage
     private readonly Frame toastFrame;
     private readonly Label toastLabel;
 
+    private readonly Border jumpToNewPostsPill;
+
     private ScrollView? homeScrollView;
     private double savedScrollY;
     private bool preserveFeedPosition;
+    private bool hasNewPostsWhileScrolled;
 
     private bool isLoading;
     private bool isTogglingMenu;
@@ -70,6 +76,7 @@ public class DashboardPage : ContentPage
         {
             Text = "+",
             FontSize = 30,
+            FontFamily = HeadingFont,
             FontAttributes = FontAttributes.Bold,
             TextColor = navy,
             BackgroundColor = gold,
@@ -125,6 +132,7 @@ public class DashboardPage : ContentPage
             Text = "",
             TextColor = gold,
             FontSize = 13,
+            FontFamily = BodyFont,
             FontAttributes = FontAttributes.Bold,
             HorizontalTextAlignment = TextAlignment.Center
         };
@@ -143,6 +151,43 @@ public class DashboardPage : ContentPage
             IsVisible = false,
             InputTransparent = true,
             Content = toastLabel
+        };
+
+        var jumpButton = new Button
+        {
+            Text = "↑ New posts",
+            BackgroundColor = gold,
+            TextColor = navy,
+            FontSize = 12,
+            FontFamily = BodyFont,
+            FontAttributes = FontAttributes.Bold,
+            CornerRadius = 16,
+            Padding = new Thickness(14, 6),
+            HeightRequest = 34
+        };
+
+        jumpButton.Clicked += async (s, e) =>
+        {
+            hasNewPostsWhileScrolled = false;
+            jumpToNewPostsPill.IsVisible = false;
+            jumpToNewPostsPill.Opacity = 0;
+
+            if (homeScrollView != null)
+                await homeScrollView.ScrollToAsync(0, 0, true);
+        };
+
+        jumpToNewPostsPill = new Border
+        {
+            BackgroundColor = gold,
+            Stroke = Colors.Transparent,
+            StrokeShape = new RoundRectangle { CornerRadius = 16 },
+            Padding = 0,
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Start,
+            Margin = new Thickness(0, 120, 0, 0),
+            IsVisible = false,
+            Opacity = 0,
+            Content = jumpButton
         };
 
         var mainLayout = new Grid
@@ -170,6 +215,7 @@ public class DashboardPage : ContentPage
 
         var root = new Grid();
         root.Children.Add(mainLayout);
+        root.Children.Add(jumpToNewPostsPill);
         root.Children.Add(toastFrame);
 
         Content = root;
@@ -261,7 +307,6 @@ public class DashboardPage : ContentPage
                 int sampleCount = (int)(sampleRate * durationSec);
                 short[] samples = new short[sampleCount];
 
-                // Pitch-swept sine wave with smooth envelope for a soft bubble pop
                 double phase = 0;
                 for (int i = 0; i < sampleCount; i++)
                 {
@@ -301,7 +346,7 @@ public class DashboardPage : ContentPage
     {
         var header = new Grid
         {
-            Padding = new Thickness(15, 9),
+            Padding = new Thickness(15, 10),
             BackgroundColor = navy,
             ColumnDefinitions =
             {
@@ -319,11 +364,12 @@ public class DashboardPage : ContentPage
                 new Label
                 {
                     Text = "ZENOVA",
-                    FontSize = 25,
+                    FontSize = 30,
+                    FontFamily = HeadingFont,
                     FontAttributes = FontAttributes.Bold,
                     TextColor = gold,
                     VerticalTextAlignment = TextAlignment.Center,
-                    CharacterSpacing = 2
+                    CharacterSpacing = 2.5
                 },
                 plusButton
             }
@@ -331,8 +377,8 @@ public class DashboardPage : ContentPage
 
         var profileButton = new Button
         {
-            Text = "●",
-            FontSize = 24,
+            Text = "◉",
+            FontSize = 22,
             BackgroundColor = cardColor,
             TextColor = gold,
             CornerRadius = 25,
@@ -407,7 +453,8 @@ public class DashboardPage : ContentPage
         menu.Children.Add(new Label
         {
             Text = "CREATE",
-            FontSize = 14,
+            FontSize = 18,
+            FontFamily = HeadingFont,
             FontAttributes = FontAttributes.Bold,
             TextColor = gold,
             CharacterSpacing = 1,
@@ -456,6 +503,7 @@ public class DashboardPage : ContentPage
         {
             Text = text,
             FontSize = 15,
+            FontFamily = BodyFont,
             HorizontalOptions = LayoutOptions.Fill,
             BackgroundColor = Colors.Transparent,
             TextColor = gold,
@@ -474,13 +522,13 @@ public class DashboardPage : ContentPage
         menu.Children.Add(button);
     }
 
-    // TOP NAVIGATION (5 ITEMS: Home, Friends, Messages, Alerts, Profile)
+    // TOP NAVIGATION (BORDERLESS, 5 ITEMS: Home, Friends, Messages, Alerts, Profile)
     private View BuildTopNavigation()
     {
         var navigation = new Grid
         {
             BackgroundColor = cardColor,
-            Padding = new Thickness(4, 6),
+            Padding = new Thickness(4, 7),
             ColumnDefinitions =
             {
                 new ColumnDefinition(GridLength.Star),
@@ -498,7 +546,7 @@ public class DashboardPage : ContentPage
 
         string[] icons =
         {
-            "⌂", "❖", "✉", "♢", "●"
+            "⌂", "❖", "✉", "🔔", "◉"
         };
 
         for (int i = 0; i < names.Length; i++)
@@ -508,7 +556,8 @@ public class DashboardPage : ContentPage
             var icon = new Label
             {
                 Text = icons[i],
-                FontSize = 25,
+                FontSize = 23,
+                FontFamily = BodyFont,
                 FontAttributes = FontAttributes.Bold,
                 TextColor = gold,
                 HorizontalTextAlignment = TextAlignment.Center
@@ -517,7 +566,8 @@ public class DashboardPage : ContentPage
             var name = new Label
             {
                 Text = section,
-                FontSize = 10,
+                FontSize = 11,
+                FontFamily = BodyFont,
                 TextColor = gold,
                 HorizontalTextAlignment = TextAlignment.Center,
                 LineBreakMode = LineBreakMode.TailTruncation
@@ -525,8 +575,9 @@ public class DashboardPage : ContentPage
 
             var item = new VerticalStackLayout
             {
-                Spacing = 1,
+                Spacing = 2,
                 Padding = new Thickness(0, 3),
+                BackgroundColor = Colors.Transparent,
                 HorizontalOptions = LayoutOptions.Fill,
                 VerticalOptions = LayoutOptions.Fill,
                 Children = { icon, name }
@@ -553,11 +604,12 @@ public class DashboardPage : ContentPage
         switch (section)
         {
             case "Home":
+                bool wasScrolledDown = homeScrollView != null && homeScrollView.ScrollY > 180;
                 if (homeScrollView != null)
                     await homeScrollView.ScrollToAsync(0, 0, true);
 
                 _ = ShowToastAsync("Refreshing feed...");
-                await LoadHomePostsAsync(forceRefresh: true);
+                await LoadHomePostsAsync(forceRefresh: true, showJumpPillIfScrolled: wasScrolledDown);
                 break;
 
             case "Friends":
@@ -583,8 +635,8 @@ public class DashboardPage : ContentPage
     {
         var feed = new VerticalStackLayout
         {
-            Spacing = 17,
-            Padding = new Thickness(0, 13, 0, 25)
+            Spacing = 18,
+            Padding = new Thickness(0, 14, 0, 25)
         };
 
         feed.Children.Add(new VerticalStackLayout
@@ -596,7 +648,8 @@ public class DashboardPage : ContentPage
                 new Label
                 {
                     Text = "Home",
-                    FontSize = 27,
+                    FontSize = 34,
+                    FontFamily = HeadingFont,
                     FontAttributes = FontAttributes.Bold,
                     TextColor = gold
                 },
@@ -604,31 +657,29 @@ public class DashboardPage : ContentPage
                 {
                     Text = "Connect. Learn. Grow.",
                     FontSize = 14,
+                    FontFamily = BodyFont,
                     TextColor = mutedGold
                 }
             }
         });
 
         feed.Children.Add(BuildStoriesSection());
-
-        feed.Children.Add(BuildLearningCentre());
-
-        feed.Children.Add(new Label
-        {
-            Text = "LATEST POSTS",
-            FontSize = 18,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = gold,
-            CharacterSpacing = 1,
-            Margin = new Thickness(15, 5, 15, 0)
-        });
-
         feed.Children.Add(postsContainer);
 
         homeScrollView = new ScrollView
         {
             Content = feed,
             Orientation = ScrollOrientation.Vertical
+        };
+
+        homeScrollView.Scrolled += async (s, e) =>
+        {
+            if (e.ScrollY <= 80 && hasNewPostsWhileScrolled)
+            {
+                hasNewPostsWhileScrolled = false;
+                await jumpToNewPostsPill.FadeTo(0, 120);
+                jumpToNewPostsPill.IsVisible = false;
+            }
         };
 
         return homeScrollView;
@@ -645,1349 +696,14 @@ public class DashboardPage : ContentPage
                 new Label
                 {
                     Text = "STORIES",
-                    FontSize = 16,
+                    FontSize = 22,
+                    FontFamily = HeadingFont,
                     FontAttributes = FontAttributes.Bold,
                     TextColor = gold,
-                    CharacterSpacing = 1,
+                    CharacterSpacing = 1.2,
                     Margin = new Thickness(15, 0, 0, 0)
                 },
                 new ScrollView
                 {
                     Orientation = ScrollOrientation.Horizontal,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
-                    Content = storiesRow
-                }
-            }
-        };
-    }
-
-    private void RebuildStories()
-    {
-        storiesRow.Children.Clear();
-        storiesRow.Children.Add(BuildAddStoryItem());
-    }
-
-    private View BuildAddStoryItem()
-    {
-        var circle = new Frame
-        {
-            WidthRequest = 65,
-            HeightRequest = 65,
-            CornerRadius = 33,
-            Padding = 0,
-            HasShadow = false,
-            BackgroundColor = cardColor,
-            BorderColor = gold,
-            HorizontalOptions = LayoutOptions.Center,
-            VerticalOptions = LayoutOptions.Center,
-            Content = new Label
-            {
-                Text = "+",
-                FontSize = 27,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = gold,
-                HorizontalTextAlignment = TextAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center
-            }
-        };
-
-        var item = new VerticalStackLayout
-        {
-            Spacing = 5,
-            WidthRequest = 70,
-            HorizontalOptions = LayoutOptions.Center,
-            Children = { circle }
-        };
-
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (s, e) => await PromptAddStoryAsync();
-        item.GestureRecognizers.Add(tap);
-
-        return item;
-    }
-
-    private async Task PromptAddStoryAsync()
-    {
-        string? storyName = await DisplayPromptAsync(
-            "Add Story",
-            "Enter a name or title for your story:",
-            "Add",
-            "Cancel",
-            "Story name",
-            maxLength: 20,
-            keyboard: Keyboard.Text);
-
-        if (string.IsNullOrWhiteSpace(storyName))
-            return;
-
-        string cleanName = storyName.Trim();
-        string initial = cleanName.Substring(0, 1).ToUpper();
-
-        storiesRow.Children.Add(BuildAddedStoryItem(initial, cleanName));
-        PlayBubbleSound();
-        _ = ShowToastAsync("Story added");
-    }
-
-    private View BuildAddedStoryItem(string initial, string name)
-    {
-        var circle = new Frame
-        {
-            WidthRequest = 65,
-            HeightRequest = 65,
-            CornerRadius = 33,
-            Padding = 0,
-            HasShadow = false,
-            BackgroundColor = cardColor,
-            BorderColor = gold,
-            HorizontalOptions = LayoutOptions.Center,
-            VerticalOptions = LayoutOptions.Center,
-            Content = new Label
-            {
-                Text = initial,
-                FontSize = 27,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = gold,
-                HorizontalTextAlignment = TextAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center
-            }
-        };
-
-        var item = new VerticalStackLayout
-        {
-            Spacing = 5,
-            WidthRequest = 70,
-            HorizontalOptions = LayoutOptions.Center,
-            Children =
-            {
-                circle,
-                new Label
-                {
-                    Text = name,
-                    FontSize = 11,
-                    TextColor = gold,
-                    HorizontalTextAlignment = TextAlignment.Center,
-                    LineBreakMode = LineBreakMode.TailTruncation
-                }
-            }
-        };
-
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += async (s, e) =>
-            await DisplayAlert(name, "Story preview will be connected later.", "OK");
-        item.GestureRecognizers.Add(tap);
-
-        return item;
-    }
-
-    // LEARNING CENTRE
-    private View BuildLearningCentre()
-    {
-        var button = new Button
-        {
-            Text = "OPEN LEARNING CENTRE  →",
-            BackgroundColor = gold,
-            TextColor = navy,
-            FontAttributes = FontAttributes.Bold,
-            FontSize = 13,
-            CornerRadius = 8,
-            HeightRequest = 44
-        };
-
-        button.Clicked += async (s, e) =>
-        {
-            await DisplayAlert(
-                "Learning Centre",
-                "Learning Centre will be connected later.",
-                "OK");
-        };
-
-        return new VerticalStackLayout
-        {
-            BackgroundColor = cardColor,
-            Padding = new Thickness(15),
-            Spacing = 9,
-            Margin = new Thickness(12, 0),
-            Children =
-            {
-                new Label
-                {
-                    Text = "📚  Learning Centre",
-                    FontSize = 19,
-                    FontAttributes = FontAttributes.Bold,
-                    TextColor = gold
-                },
-                new Label
-                {
-                    Text = "Access learning materials, notes and revision resources.",
-                    FontSize = 13,
-                    TextColor = gold
-                },
-                button
-            }
-        };
-    }
-
-    // LOAD POSTS
-    private async Task LoadHomePostsAsync(bool forceRefresh = false)
-    {
-        if (isLoading)
-            return;
-
-        isLoading = true;
-
-        bool hasExistingPosts = postsContainer.Children.Count > 0;
-
-        if (!hasExistingPosts)
-        {
-            postsContainer.Children.Add(new ActivityIndicator
-            {
-                IsRunning = true,
-                Color = gold,
-                HorizontalOptions = LayoutOptions.Center
-            });
-
-            postsContainer.Children.Add(new Label
-            {
-                Text = "Loading posts...",
-                TextColor = gold,
-                HorizontalTextAlignment = TextAlignment.Center
-            });
-        }
-
-        try
-        {
-            List<CommunityPostItem> posts =
-                await postService.GetLatestPostsAsync(forceRefresh);
-
-            postsContainer.Children.Clear();
-
-            if (posts.Count == 0)
-            {
-                postsContainer.Children.Add(new Label
-                {
-                    Text = "No posts yet. Be the first to share something!",
-                    TextColor = gold,
-                    FontSize = 14,
-                    HorizontalTextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(15, 25)
-                });
-
-                return;
-            }
-
-            foreach (CommunityPostItem post in posts)
-            {
-                postsContainer.Children.Add(BuildPost(post));
-            }
-        }
-        catch (Exception ex)
-        {
-            if (!hasExistingPosts)
-                postsContainer.Children.Clear();
-
-            postsContainer.Children.Add(new Label
-            {
-                Text = "Could not load posts.",
-                TextColor = Color.FromArgb("#FF7777"),
-                FontSize = 15,
-                Margin = new Thickness(15, 5)
-            });
-
-            var retryButton = new Button
-            {
-                Text = "TRY AGAIN",
-                BackgroundColor = gold,
-                TextColor = navy,
-                Margin = new Thickness(15, 5)
-            };
-
-            retryButton.Clicked += async (s, e) =>
-            {
-                await LoadHomePostsAsync(forceRefresh: true);
-            };
-
-            postsContainer.Children.Add(retryButton);
-
-            System.Diagnostics.Debug.WriteLine(
-                "Feed loading error: " + ex);
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-
-    // POST DESIGN (SQUIRCLE PROFILE PIC + INSTANT LIKES & COMMENTS)
-    private View BuildPost(CommunityPostItem post)
-    {
-        var authorDetails = new VerticalStackLayout
-        {
-            Spacing = 3,
-            VerticalOptions = LayoutOptions.Center,
-            Children =
-            {
-                new Label
-                {
-                    Text = string.IsNullOrWhiteSpace(post.Nickname)
-                        ? "Zenova Member"
-                        : post.Nickname,
-                    TextColor = gold,
-                    FontSize = 16,
-                    FontAttributes = FontAttributes.Bold
-                },
-                new Label
-                {
-                    Text = post.InstitutionName + " · " + FormatTime(post.CreatedAt),
-                    TextColor = mutedGold,
-                    FontSize = 11
-                }
-            }
-        };
-
-        var squircleShape = new RoundRectangle { CornerRadius = 14 };
-
-        Border avatar;
-
-        if (!string.IsNullOrWhiteSpace(post.AuthorPhotoURL) &&
-            Uri.TryCreate(post.AuthorPhotoURL, UriKind.Absolute, out Uri? photoUri))
-        {
-            avatar = new Border
-            {
-                WidthRequest = 46,
-                HeightRequest = 46,
-                Padding = 0,
-                BackgroundColor = cardColor,
-                Stroke = gold.WithAlpha(0.45f),
-                StrokeThickness = 1.5,
-                StrokeShape = squircleShape,
-                Content = new Image
-                {
-                    Source = ImageSource.FromUri(photoUri),
-                    Aspect = Aspect.AspectFill,
-                    HorizontalOptions = LayoutOptions.Fill,
-                    VerticalOptions = LayoutOptions.Fill
-                }
-            };
-        }
-        else
-        {
-            avatar = new Border
-            {
-                WidthRequest = 46,
-                HeightRequest = 46,
-                Padding = 0,
-                BackgroundColor = gold,
-                Stroke = gold.WithAlpha(0.6f),
-                StrokeThickness = 1,
-                StrokeShape = new RoundRectangle { CornerRadius = 14 },
-                Content = new Label
-                {
-                    Text = string.IsNullOrWhiteSpace(post.Nickname)
-                        ? "?"
-                        : post.Nickname.Substring(0, 1).ToUpper(),
-                    FontSize = 19,
-                    FontAttributes = FontAttributes.Bold,
-                    TextColor = navy,
-                    HorizontalTextAlignment = TextAlignment.Center,
-                    VerticalTextAlignment = TextAlignment.Center
-                }
-            };
-        }
-
-        var postHeader = new HorizontalStackLayout
-        {
-            Spacing = 11,
-            Padding = new Thickness(15, 0),
-            Children = { avatar, authorDetails }
-        };
-
-        var postContent = new VerticalStackLayout
-        {
-            Spacing = 10
-        };
-
-        if (!string.IsNullOrWhiteSpace(post.Text))
-        {
-            postContent.Children.Add(new Label
-            {
-                Text = post.Text,
-                FontSize = 15,
-                TextColor = gold,
-                LineBreakMode = LineBreakMode.WordWrap,
-                Margin = new Thickness(15, 3, 15, 5)
-            });
-        }
-
-        for (int i = 0; i < post.AttachmentUrls.Count; i++)
-        {
-            string url = post.AttachmentUrls[i];
-
-            string fileName = i < post.AttachmentNames.Count
-                ? post.AttachmentNames[i]
-                : "Attachment";
-
-            string extension = System.IO.Path.GetExtension(fileName).ToLowerInvariant();
-
-            bool isImage = new[]
-            {
-                ".jpg", ".jpeg", ".png", ".webp"
-            }.Contains(extension);
-
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? attachmentUri))
-                continue;
-
-            if (isImage)
-            {
-                Uri imageUri = attachmentUri;
-
-                var image = new Image
-                {
-                    Source = ImageSource.FromUri(imageUri),
-                    Aspect = Aspect.AspectFill,
-                    HorizontalOptions = LayoutOptions.Fill,
-                    HeightRequest = 340,
-                    Margin = new Thickness(0)
-                };
-
-                var tap = new TapGestureRecognizer();
-
-                tap.Tapped += async (s, e) =>
-                {
-                    if (homeScrollView != null)
-                        savedScrollY = homeScrollView.ScrollY;
-
-                    preserveFeedPosition = true;
-
-                    await Navigation.PushModalAsync(
-                        new PhotoViewerPage(imageUri));
-                };
-
-                image.GestureRecognizers.Add(tap);
-                postContent.Children.Add(image);
-            }
-            else
-            {
-                Uri documentUri = attachmentUri;
-
-                var documentButton = new Button
-                {
-                    Text = "📄  " + fileName + "  ·  Open",
-                    BackgroundColor = cardColor,
-                    TextColor = gold,
-                    CornerRadius = 8,
-                    Margin = new Thickness(15, 0)
-                };
-
-                documentButton.Clicked += async (s, e) =>
-                {
-                    try
-                    {
-                        await Launcher.Default.OpenAsync(documentUri);
-                    }
-                    catch
-                    {
-                        await DisplayAlert(
-                            "Document",
-                            "Could not open this document.",
-                            "OK");
-                    }
-                };
-
-                postContent.Children.Add(documentButton);
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(post.Link) &&
-            Uri.TryCreate(post.Link, UriKind.Absolute, out Uri? websiteUri))
-        {
-            Uri linkUri = websiteUri;
-
-            var linkButton = new Button
-            {
-                Text = "🔗  Open shared link",
-                BackgroundColor = cardColor,
-                TextColor = gold,
-                CornerRadius = 8,
-                Margin = new Thickness(15, 0)
-            };
-
-            linkButton.Clicked += async (s, e) =>
-            {
-                try
-                {
-                    await Launcher.Default.OpenAsync(linkUri);
-                }
-                catch
-                {
-                    await DisplayAlert("Link", "Could not open this link.", "OK");
-                }
-            };
-
-            postContent.Children.Add(linkButton);
-        }
-
-        int currentLikes = post.LikesCount;
-        int currentComments = post.CommentsCount;
-        bool isLiked = false;
-        bool commentsLoaded = false;
-
-        var likesLabel = new Label
-        {
-            Text = currentLikes + (currentLikes == 1 ? " like" : " likes"),
-            TextColor = mutedGold,
-            FontSize = 12,
-            FontAttributes = FontAttributes.Bold
-        };
-
-        var commentsLabel = new Label
-        {
-            Text = currentComments + (currentComments == 1 ? " comment" : " comments"),
-            TextColor = mutedGold,
-            FontSize = 12
-        };
-
-        var discussionCountLabel = new Label
-        {
-            Text = currentComments + (currentComments == 1 ? " comment" : " comments"),
-            TextColor = mutedGold,
-            FontSize = 11,
-            HorizontalTextAlignment = TextAlignment.End,
-            VerticalTextAlignment = TextAlignment.Center
-        };
-
-        var statistics = new HorizontalStackLayout
-        {
-            Spacing = 15,
-            Padding = new Thickness(15, 0),
-            Children = { likesLabel, commentsLabel }
-        };
-
-        var likeButton = new Button
-        {
-            Text = "♡ Like",
-            TextColor = gold,
-            BackgroundColor = Colors.Transparent,
-            FontSize = 13,
-            FontAttributes = FontAttributes.Bold,
-            Padding = new Thickness(6, 4),
-            CornerRadius = 8
-        };
-
-        var commentButton = new Button
-        {
-            Text = "💬 Comment",
-            TextColor = gold,
-            BackgroundColor = Colors.Transparent,
-            FontSize = 13,
-            Padding = new Thickness(6, 4),
-            CornerRadius = 8
-        };
-
-        var shareButton = new Button
-        {
-            Text = "↗ Share",
-            TextColor = gold,
-            BackgroundColor = Colors.Transparent,
-            FontSize = 13,
-            Padding = new Thickness(6, 4),
-            CornerRadius = 8
-        };
-
-        shareButton.Clicked += async (s, e) =>
-        {
-            await DisplayAlert(
-                "Share",
-                "Post sharing will be connected later.",
-                "OK");
-        };
-
-        // STYLED COMMENTS SECTION
-        var commentsListLayout = new VerticalStackLayout
-        {
-            Spacing = 10
-        };
-
-        var emptyCommentsLabel = new Label
-        {
-            Text = "No comments yet. Start the conversation.",
-            TextColor = mutedGold,
-            FontSize = 12,
-            FontAttributes = FontAttributes.Italic
-        };
-
-        var commentEntry = new Entry
-        {
-            Placeholder = "Write a thoughtful comment...",
-            PlaceholderColor = mutedGold,
-            TextColor = gold,
-            BackgroundColor = navy,
-            FontSize = 14,
-            HorizontalOptions = LayoutOptions.Fill
-        };
-
-        var sendCommentButton = new Button
-        {
-            Text = "Post",
-            BackgroundColor = gold,
-            TextColor = navy,
-            FontAttributes = FontAttributes.Bold,
-            FontSize = 13,
-            CornerRadius = 8,
-            Padding = new Thickness(14, 0),
-            HeightRequest = 40
-        };
-
-        var composerRow = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            },
-            ColumnSpacing = 8,
-            Children =
-            {
-                commentEntry,
-                sendCommentButton
-            }
-        };
-        Grid.SetColumn(commentEntry, 0);
-        Grid.SetColumn(sendCommentButton, 1);
-
-        var discussionHeader = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            },
-            Children =
-            {
-                new Label
-                {
-                    Text = "DISCUSSION",
-                    TextColor = gold,
-                    FontSize = 12,
-                    FontAttributes = FontAttributes.Bold,
-                    CharacterSpacing = 1,
-                    VerticalTextAlignment = TextAlignment.Center
-                },
-                discussionCountLabel
-            }
-        };
-        Grid.SetColumn(discussionCountLabel, 1);
-
-        var commentsCard = new Border
-        {
-            BackgroundColor = cardColor,
-            Stroke = gold.WithAlpha(0.35f),
-            StrokeThickness = 1,
-            StrokeShape = new RoundRectangle
-            {
-                CornerRadius = 12
-            },
-            Padding = new Thickness(14),
-            IsVisible = false,
-            Opacity = 0,
-            Content = new VerticalStackLayout
-            {
-                Spacing = 12,
-                Children =
-                {
-                    discussionHeader,
-                    composerRow,
-                    new BoxView
-                    {
-                        HeightRequest = 1,
-                        Color = gold.WithAlpha(0.15f),
-                        HorizontalOptions = LayoutOptions.Fill
-                    },
-                    commentsListLayout
-                }
-            }
-        };
-
-        void UpdateCountsAndLikeUi()
-        {
-            likesLabel.Text = currentLikes + (currentLikes == 1 ? " like" : " likes");
-            string commentTextLabel = currentComments + (currentComments == 1 ? " comment" : " comments");
-            commentsLabel.Text = commentTextLabel;
-            discussionCountLabel.Text = commentTextLabel;
-            likeButton.Text = isLiked ? "♥ Liked" : "♡ Like";
-            likeButton.TextColor = isLiked ? Color.FromArgb("#FF6B8A") : gold;
-        }
-
-        // INSTANT LIKE: Updates UI directly + soft bubble sound without waiting for Firebase
-        likeButton.Clicked += (s, e) =>
-        {
-            bool willLike = !isLiked;
-            isLiked = willLike;
-            currentLikes = Math.Max(0, currentLikes + (isLiked ? 1 : -1));
-            UpdateCountsAndLikeUi();
-
-            if (willLike)
-                PlayBubbleSound();
-
-            _ = AnimateTapAsync(likeButton);
-            _ = SendLikeInBackgroundAsync(post.PostId);
-        };
-
-        // INSTANT COMMENT: Adds comment to UI directly without waiting for Firebase
-        void SubmitInstantComment()
-        {
-            string commentText = commentEntry.Text?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(commentText))
-                return;
-
-            commentEntry.Text = string.Empty;
-
-            if (commentsListLayout.Children.Contains(emptyCommentsLabel))
-                commentsListLayout.Children.Remove(emptyCommentsLabel);
-
-            commentsListLayout.Children.Add(
-                BuildStyledCommentBubble("You", "Just now", commentText));
-
-            currentComments++;
-            UpdateCountsAndLikeUi();
-
-            _ = SendCommentInBackgroundAsync(post.PostId, commentText);
-        }
-
-        sendCommentButton.Clicked += (s, e) => SubmitInstantComment();
-        commentEntry.Completed += (s, e) => SubmitInstantComment();
-
-        commentButton.Clicked += async (s, e) =>
-        {
-            commentButton.IsEnabled = false;
-
-            try
-            {
-                bool opening = !commentsCard.IsVisible;
-
-                if (opening)
-                {
-                    if (!commentsLoaded)
-                    {
-                        commentsLoaded = true;
-                        if (commentsListLayout.Children.Count == 0)
-                            commentsListLayout.Children.Add(emptyCommentsLabel);
-
-                        _ = LoadCommentsInBackgroundAsync(
-                            post.PostId,
-                            commentsListLayout,
-                            emptyCommentsLabel,
-                            count =>
-                            {
-                                currentComments = Math.Max(currentComments, count);
-                                UpdateCountsAndLikeUi();
-                            });
-                    }
-
-                    commentsCard.Opacity = 0;
-                    commentsCard.IsVisible = true;
-                    await commentsCard.FadeTo(1, 180);
-                    commentButton.Text = "✕ Hide";
-                }
-                else
-                {
-                    await commentsCard.FadeTo(0, 120);
-                    commentsCard.IsVisible = false;
-                    commentButton.Text = "💬 Comment";
-                }
-            }
-            finally
-            {
-                commentButton.IsEnabled = true;
-            }
-        };
-
-        var actions = new HorizontalStackLayout
-        {
-            Spacing = 15,
-            Padding = new Thickness(12, 0),
-            Children =
-            {
-                likeButton,
-                commentButton,
-                shareButton
-            }
-        };
-
-        var postCard = new VerticalStackLayout
-        {
-            Spacing = 12,
-            Padding = new Thickness(0, 8, 0, 12),
-            BackgroundColor = Colors.Transparent,
-            Children =
-            {
-                postHeader,
-                postContent,
-                statistics,
-                actions,
-                new VerticalStackLayout
-                {
-                    Padding = new Thickness(12, 0),
-                    Children = { commentsCard }
-                }
-            }
-        };
-
-        _ = LoadInitialActivityAsync(
-            post.PostId,
-            activity =>
-            {
-                currentLikes = activity.Likes;
-                currentComments = activity.Comments;
-                isLiked = activity.IsLiked;
-                UpdateCountsAndLikeUi();
-            });
-
-        return postCard;
-    }
-
-    private static async Task AnimateTapAsync(View view)
-    {
-        try
-        {
-            await view.ScaleTo(1.15, 85);
-            await view.ScaleTo(1.0, 85);
-        }
-        catch
-        {
-            // Ignore animation interruptions.
-        }
-    }
-
-    private async Task SendLikeInBackgroundAsync(string postId)
-    {
-        try
-        {
-            await postService.ToggleLikeAsync(postId);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine("Background like sync error: " + ex);
-        }
-    }
-
-    private async Task SendCommentInBackgroundAsync(string postId, string commentText)
-    {
-        try
-        {
-            await postService.AddCommentAsync(
-                postId,
-                commentText,
-                new List<string>(),
-                new List<string>(),
-                new List<string>());
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine("Background comment sync error: " + ex);
-        }
-    }
-
-    private async Task LoadCommentsInBackgroundAsync(
-        string postId,
-        VerticalStackLayout commentsListLayout,
-        Label emptyCommentsLabel,
-        Action<int> onCountLoaded)
-    {
-        try
-        {
-            List<CommunityCommentItem> items = await postService.GetCommentsAsync(postId);
-
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                if (items.Count == 0)
-                    return;
-
-                commentsListLayout.Children.Clear();
-
-                foreach (CommunityCommentItem item in items)
-                {
-                    string author = string.IsNullOrWhiteSpace(item.Nickname)
-                        ? "Zenova Member"
-                        : item.Nickname;
-
-                    commentsListLayout.Children.Add(
-                        BuildStyledCommentBubble(
-                            author,
-                            FormatTime(item.CreatedAt),
-                            item.Text));
-                }
-
-                onCountLoaded(items.Count);
-            });
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine("Background comments load error: " + ex);
-        }
-    }
-
-    private View BuildStyledCommentBubble(string author, string timestamp, string text)
-    {
-        var initialBadge = new Border
-        {
-            WidthRequest = 30,
-            HeightRequest = 30,
-            StrokeShape = new RoundRectangle { CornerRadius = 15 },
-            BackgroundColor = gold,
-            Stroke = Colors.Transparent,
-            VerticalOptions = LayoutOptions.Start,
-            Content = new Label
-            {
-                Text = string.IsNullOrWhiteSpace(author) ? "?" : author[0].ToString().ToUpper(),
-                TextColor = navy,
-                FontSize = 13,
-                FontAttributes = FontAttributes.Bold,
-                HorizontalTextAlignment = TextAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center
-            }
-        };
-
-        var bubble = new Border
-        {
-            BackgroundColor = navy,
-            Stroke = gold.WithAlpha(0.18f),
-            StrokeThickness = 1,
-            StrokeShape = new RoundRectangle { CornerRadius = 10 },
-            Padding = new Thickness(10, 8),
-            HorizontalOptions = LayoutOptions.Fill,
-            Content = new VerticalStackLayout
-            {
-                Spacing = 3,
-                Children =
-                {
-                    new HorizontalStackLayout
-                    {
-                        Spacing = 6,
-                        Children =
-                        {
-                            new Label
-                            {
-                                Text = author,
-                                TextColor = gold,
-                                FontSize = 12,
-                                FontAttributes = FontAttributes.Bold
-                            },
-                            new Label
-                            {
-                                Text = "· " + timestamp,
-                                TextColor = mutedGold,
-                                FontSize = 10,
-                                VerticalTextAlignment = TextAlignment.Center
-                            }
-                        }
-                    },
-                    new Label
-                    {
-                        Text = text,
-                        TextColor = Colors.White,
-                        FontSize = 13,
-                        LineBreakMode = LineBreakMode.WordWrap
-                    }
-                }
-            }
-        };
-
-        var row = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(GridLength.Star)
-            },
-            ColumnSpacing = 8,
-            Children =
-            {
-                initialBadge,
-                bubble
-            }
-        };
-        Grid.SetColumn(initialBadge, 0);
-        Grid.SetColumn(bubble, 1);
-
-        return row;
-    }
-
-    private sealed class PostActivity
-    {
-        public int Likes { get; set; }
-        public int Comments { get; set; }
-        public bool IsLiked { get; set; }
-    }
-
-    private async Task LoadInitialActivityAsync(
-        string postId,
-        Action<PostActivity> onLoaded)
-    {
-        try
-        {
-            var raw = await postService.GetPostActivityAsync(postId);
-            var activity = new PostActivity
-            {
-                Likes = raw.Likes,
-                Comments = raw.Comments,
-                IsLiked = raw.IsLiked
-            };
-            MainThread.BeginInvokeOnMainThread(() => onLoaded(activity));
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine("Post activity error: " + ex);
-        }
-    }
-
-    private string FormatTime(DateTimeOffset date)
-    {
-        if (date == DateTimeOffset.MinValue)
-            return "Recently";
-
-        TimeSpan difference =
-            DateTimeOffset.UtcNow - date.ToUniversalTime();
-
-        if (difference.TotalMinutes < 1)
-            return "Just now";
-
-        if (difference.TotalMinutes < 60)
-            return $"{(int)difference.TotalMinutes} min ago";
-
-        if (difference.TotalHours < 24)
-            return $"{(int)difference.TotalHours} hours ago";
-
-        if (difference.TotalDays < 7)
-            return $"{(int)difference.TotalDays} days ago";
-
-        return date.ToLocalTime().ToString("dd MMM yyyy");
-    }
-
-    // FULL IMAGE VIEWER
-    private class PhotoViewerPage : ContentPage
-    {
-        private static readonly HttpClient http = new()
-        {
-            Timeout = TimeSpan.FromSeconds(30)
-        };
-
-        private readonly Uri imageUri;
-
-        private readonly Button downloadButton;
-        private readonly Button reportButton;
-
-        private bool isDownloading;
-        private bool isReporting;
-
-        public PhotoViewerPage(Uri imageUri)
-        {
-            this.imageUri = imageUri;
-
-            BackgroundColor = Colors.Black;
-            NavigationPage.SetHasNavigationBar(this, false);
-
-            downloadButton = new Button
-            {
-                Text = "↓ Download",
-                BackgroundColor = Color.FromArgb("#26354D"),
-                TextColor = Color.FromArgb("#D4AF37"),
-                CornerRadius = 9,
-                HorizontalOptions = LayoutOptions.Fill
-            };
-
-            reportButton = new Button
-            {
-                Text = "⚑ Report",
-                BackgroundColor = Color.FromArgb("#542D39"),
-                TextColor = Color.FromArgb("#D4AF37"),
-                CornerRadius = 9,
-                HorizontalOptions = LayoutOptions.Fill
-            };
-
-            var closeButton = new Button
-            {
-                Text = "✕ Close",
-                BackgroundColor = Color.FromArgb("#26354D"),
-                TextColor = Color.FromArgb("#D4AF37"),
-                CornerRadius = 9,
-                HorizontalOptions = LayoutOptions.Fill
-            };
-
-            downloadButton.Clicked += async (s, e) =>
-                await DownloadImageAsync();
-
-            reportButton.Clicked += async (s, e) =>
-                await ReportImageAsync();
-
-            closeButton.Clicked += async (s, e) =>
-                await Navigation.PopModalAsync();
-
-            var image = new Image
-            {
-                Source = ImageSource.FromUri(imageUri),
-                Aspect = Aspect.AspectFit,
-                HorizontalOptions = LayoutOptions.Fill,
-                VerticalOptions = LayoutOptions.Fill
-            };
-
-            var buttons = new Grid
-            {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star)
-                },
-                ColumnSpacing = 7,
-                Children =
-                {
-                    downloadButton,
-                    reportButton,
-                    closeButton
-                }
-            };
-
-            Grid.SetColumn(downloadButton, 0);
-            Grid.SetColumn(reportButton, 1);
-            Grid.SetColumn(closeButton, 2);
-
-            Content = new Grid
-            {
-                Padding = 12,
-                RowDefinitions =
-                {
-                    new RowDefinition(GridLength.Auto),
-                    new RowDefinition(GridLength.Star)
-                },
-                Children =
-                {
-                    buttons,
-                    image
-                }
-            };
-
-            Grid.SetRow(buttons, 0);
-            Grid.SetRow(image, 1);
-        }
-
-        private async Task DownloadImageAsync()
-        {
-            if (isDownloading)
-                return;
-
-            isDownloading = true;
-            downloadButton.IsEnabled = false;
-            downloadButton.Text = "Downloading...";
-
-            try
-            {
-                using HttpResponseMessage response =
-                    await http.GetAsync(imageUri);
-
-                response.EnsureSuccessStatusCode();
-
-                byte[] bytes =
-                    await response.Content.ReadAsByteArrayAsync();
-
-                if (bytes.Length == 0)
-                    throw new Exception("The image is empty.");
-
-                string mimeType =
-                    response.Content.Headers.ContentType?.MediaType
-                    ?? "image/jpeg";
-
-                string extension = mimeType switch
-                {
-                    "image/png" => ".png",
-                    "image/webp" => ".webp",
-                    "image/gif" => ".gif",
-                    _ => ".jpg"
-                };
-
-                string fileName =
-                    "Zenova_" +
-                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
-                    extension;
-
-#if ANDROID
-                await SaveToAndroidGalleryAsync(
-                    bytes,
-                    fileName,
-                    mimeType);
-#else
-                string path = System.IO.Path.Combine(
-                    FileSystem.CacheDirectory,
-                    fileName);
-
-                await File.WriteAllBytesAsync(path, bytes);
-
-                await Share.Default.RequestAsync(
-                    new ShareFileRequest
-                    {
-                        Title = "Save image",
-                        File = new ShareFile(path)
-                    });
-#endif
-
-                await DisplayAlert(
-                    "Download complete",
-                    "The image has been saved to Pictures/Zenova.",
-                    "OK");
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert(
-                    "Download failed",
-                    ex.Message,
-                    "OK");
-            }
-            finally
-            {
-                isDownloading = false;
-                downloadButton.IsEnabled = true;
-                downloadButton.Text = "↓ Download";
-            }
-        }
-
-#if ANDROID
-        private static async Task SaveToAndroidGalleryAsync(
-            byte[] bytes,
-            string fileName,
-            string mimeType)
-        {
-            var context = Android.App.Application.Context;
-            var resolver = context.ContentResolver;
-
-            if (resolver == null)
-                throw new Exception("Android ContentResolver is unavailable.");
-
-            var values = new ContentValues();
-            values.Put("display_name", fileName);
-            values.Put("mime_type", mimeType);
-
-            if (Android.OS.Build.VERSION.SdkInt >=
-                Android.OS.BuildVersionCodes.Q)
-            {
-                values.Put(
-                    "relative_path",
-                    "Pictures/Zenova");
-            }
-
-            Android.Net.Uri? imageCollection =
-                MediaStore.Images.Media.ExternalContentUri;
-
-            Android.Net.Uri? galleryImageUri =
-                resolver.Insert(imageCollection, values);
-
-            if (galleryImageUri == null)
-                throw new Exception("Android could not create the gallery file.");
-
-            try
-            {
-                using Stream? output =
-                    resolver.OpenOutputStream(galleryImageUri);
-
-                if (output == null)
-                    throw new Exception("Could not open the gallery file.");
-
-                await output.WriteAsync(bytes, 0, bytes.Length);
-                await output.FlushAsync();
-            }
-            catch
-            {
-                resolver.Delete(galleryImageUri, null, null);
-                throw;
-            }
-        }
-#endif
-
-        // REPORT IMAGE BY EMAIL
-        private async Task ReportImageAsync()
-        {
-            if (isReporting)
-                return;
-
-            isReporting = true;
-            reportButton.IsEnabled = false;
-            reportButton.Text = "Preparing...";
-
-            string? attachmentPath = null;
-
-            try
-            {
-                using HttpResponseMessage response =
-                    await http.GetAsync(imageUri);
-
-                response.EnsureSuccessStatusCode();
-
-                byte[] bytes =
-                    await response.Content.ReadAsByteArrayAsync();
-
-                if (bytes.Length == 0)
-                    throw new Exception("The image could not be downloaded.");
-
-                string mimeType =
-                    response.Content.Headers.ContentType?.MediaType
-                    ?? "image/jpeg";
-
-                string extension = mimeType switch
-                {
-                    "image/png" => ".png",
-                    "image/webp" => ".webp",
-                    "image/gif" => ".gif",
-                    _ => ".jpg"
-                };
-
-                attachmentPath = System.IO.Path.Combine(
-                    FileSystem.CacheDirectory,
-                    "Zenova_Report_" +
-                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
-                    extension);
-
-                await File.WriteAllBytesAsync(
-                    attachmentPath,
-                    bytes);
-
-                var message = new EmailMessage
-                {
-                    Subject = "Zenova image report",
-                    Body =
-                        "Hello Superadmin,\n\n" +
-                        "I would like to report this image from the Zenova community feed.\n\n" +
-                        "Image URL:\n" + imageUri.AbsoluteUri +
-                        "\n\nPlease review this image.\n\n" +
-                        "Sent from the Zenova app.",
-                    To = new List<string>
-                    {
-                        SuperAdminEmail
-                    }
-                };
-
-                message.Attachments.Add(
-                    new EmailAttachment(attachmentPath));
-
-                await Email.Default.ComposeAsync(message);
-            }
-            catch (FeatureNotSupportedException)
-            {
-                await DisplayAlert(
-                    "Email unavailable",
-                    "This phone does not have a compatible email app configured.",
-                    "OK");
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert(
-                    "Report",
-                    "Could not prepare the report.\n" + ex.Message,
-                    "OK");
-            }
-            finally
-            {
-                isReporting = false;
-                reportButton.IsEnabled = true;
-                reportButton.Text = "⚑ Report";
-            }
-        }
-    }
-}
+                    HorizontalScrollBarVis
