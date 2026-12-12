@@ -880,10 +880,8 @@ public class DashboardPage : ContentPage
 
         try
         {
-            string idToken = await sessionService.GetTokenOrEmptyAsync();
-
             List<CommunityPostItem> posts =
-                await postService.GetLatestPostsAsync(forceRefresh, idToken);
+                await postService.GetLatestPostsAsync(forceRefresh);
 
             postsContainer.Children.Clear();
 
