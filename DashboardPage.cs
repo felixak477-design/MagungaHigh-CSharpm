@@ -1240,4 +1240,632 @@ public class DashboardPage : ContentPage
 
             try
             {
-                bool opening = !commentsCard.Is
+                bool opening = !commentsCard.IsVisible;
+
+                if (opening)
+                {
+                    if (!commentsLoaded)
+                    {
+                        commentsLoaded = true;
+                        if (commentsListLayout.Children.Count == 0)
+                            commentsListLayout.Children.Add(emptyCommentsLabel);
+
+                        _ = LoadCommentsInBackgroundAsync(
+                            post.PostId,
+                            commentsListLayout,
+                            emptyCommentsLabel,
+                            count =>
+                            {
+                                currentComments = Math.Max(currentComments, count);
+                                UpdateCountsAndLikeUi();
+                            });
+                    }
+
+                    commentsCard.Opacity = 0;
+                    commentsCard.IsVisible = true;
+                    await commentsCard.FadeTo(1, 180);
+                    commentButton.Text = "✕ Hide";
+                }
+                else
+                {
+                    await commentsCard.FadeTo(0, 120);
+                    commentsCard.IsVisible = false;
+                    commentButton.Text = "💬 Comment";
+                }
+            }
+            finally
+            {
+                commentButton.IsEnabled = true;
+            }
+        };
+
+        var actions = new HorizontalStackLayout
+        {
+            Spacing = 15,
+            Padding = new Thickness(12, 0),
+            Children =
+            {
+                likeButton,
+                commentButton,
+                shareButton
+            }
+        };
+
+        var postCard = new VerticalStackLayout
+        {
+            Spacing = 12,
+            Padding = new Thickness(0, 8, 0, 12),
+            BackgroundColor = Colors.Transparent,
+            Children =
+            {
+                postHeader,
+                postContent,
+                statistics,
+                actions,
+                new VerticalStackLayout
+                {
+                    Padding = new Thickness(12, 0),
+                    Children = { commentsCard }
+                }
+            }
+        };
+
+        _ = LoadInitialActivityAsync(
+            post.PostId,
+            activity =>
+            {
+                currentLikes = activity.Likes;
+                currentComments = activity.Comments;
+                isLiked = activity.IsLiked;
+                UpdateCountsAndLikeUi();
+            });
+
+        return postCard;
+    }
+
+    private static async Task AnimateTapAsync(View view)
+    {
+        try
+        {
+            await view.ScaleTo(1.15, 85);
+            await view.ScaleTo(1.0, 85);
+        }
+        catch
+        {
+            // Ignore animation interruptions.
+        }
+    }
+
+    private async Task SendLikeInBackgroundAsync(string postId)
+    {
+        try
+        {
+            await postService.ToggleLikeAsync(postId);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("Background like sync error: " + ex);
+        }
+    }
+
+    private async Task SendCommentInBackgroundAsync(string postId, string commentText)
+    {
+        try
+        {
+            await postService.AddCommentAsync(
+                postId,
+                commentText,
+                new List<string>(),
+                new List<string>(),
+                new List<string>());
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("Background comment sync error: " + ex);
+        }
+    }
+
+    private async Task LoadCommentsInBackgroundAsync(
+        string postId,
+        VerticalStackLayout commentsListLayout,
+        Label emptyCommentsLabel,
+        Action<int> onCountLoaded)
+    {
+        try
+        {
+            List<CommunityCommentItem> items = await postService.GetCommentsAsync(postId);
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (items.Count == 0)
+                    return;
+
+                commentsListLayout.Children.Clear();
+
+                foreach (CommunityCommentItem item in items)
+                {
+                    string author = string.IsNullOrWhiteSpace(item.Nickname)
+                        ? "Zenova Member"
+                        : item.Nickname;
+
+                    commentsListLayout.Children.Add(
+                        BuildStyledCommentBubble(
+                            author,
+                            FormatTime(item.CreatedAt),
+                            item.Text));
+                }
+
+                onCountLoaded(items.Count);
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("Background comments load error: " + ex);
+        }
+    }
+
+    private View BuildStyledCommentBubble(string author, string timestamp, string text)
+    {
+        var initialBadge = new Border
+        {
+            WidthRequest = 30,
+            HeightRequest = 30,
+            StrokeShape = new RoundRectangle { CornerRadius = 15 },
+            BackgroundColor = gold,
+            Stroke = Colors.Transparent,
+            VerticalOptions = LayoutOptions.Start,
+            Content = new Label
+            {
+                Text = string.IsNullOrWhiteSpace(author) ? "?" : author[0].ToString().ToUpper(),
+                TextColor = navy,
+                FontSize = 13,
+                FontAttributes = FontAttributes.Bold,
+                HorizontalTextAlignment = TextAlignment.Center,
+                VerticalTextAlignment = TextAlignment.Center
+            }
+        };
+
+        var bubble = new Border
+        {
+            BackgroundColor = navy,
+            Stroke = gold.WithAlpha(0.18f),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle { CornerRadius = 10 },
+            Padding = new Thickness(10, 8),
+            HorizontalOptions = LayoutOptions.Fill,
+            Content = new VerticalStackLayout
+            {
+                Spacing = 3,
+                Children =
+                {
+                    new HorizontalStackLayout
+                    {
+                        Spacing = 6,
+                        Children =
+                        {
+                            new Label
+                            {
+                                Text = author,
+                                TextColor = gold,
+                                FontSize = 12,
+                                FontAttributes = FontAttributes.Bold
+                            },
+                            new Label
+                            {
+                                Text = "· " + timestamp,
+                                TextColor = mutedGold,
+                                FontSize = 10,
+                                VerticalTextAlignment = TextAlignment.Center
+                            }
+                        }
+                    },
+                    new Label
+                    {
+                        Text = text,
+                        TextColor = Colors.White,
+                        FontSize = 13,
+                        LineBreakMode = LineBreakMode.WordWrap
+                    }
+                }
+            }
+        };
+
+        var row = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star)
+            },
+            ColumnSpacing = 8,
+            Children =
+            {
+                initialBadge,
+                bubble
+            }
+        };
+        Grid.SetColumn(initialBadge, 0);
+        Grid.SetColumn(bubble, 1);
+
+        return row;
+    }
+
+    private sealed class PostActivity
+    {
+        public int Likes { get; set; }
+        public int Comments { get; set; }
+        public bool IsLiked { get; set; }
+    }
+
+    private async Task LoadInitialActivityAsync(
+        string postId,
+        Action<PostActivity> onLoaded)
+    {
+        try
+        {
+            var raw = await postService.GetPostActivityAsync(postId);
+            var activity = new PostActivity
+            {
+                Likes = raw.Likes,
+                Comments = raw.Comments,
+                IsLiked = raw.IsLiked
+            };
+            MainThread.BeginInvokeOnMainThread(() => onLoaded(activity));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("Post activity error: " + ex);
+        }
+    }
+
+    private string FormatTime(DateTimeOffset date)
+    {
+        if (date == DateTimeOffset.MinValue)
+            return "Recently";
+
+        TimeSpan difference =
+            DateTimeOffset.UtcNow - date.ToUniversalTime();
+
+        if (difference.TotalMinutes < 1)
+            return "Just now";
+
+        if (difference.TotalMinutes < 60)
+            return $"{(int)difference.TotalMinutes} min ago";
+
+        if (difference.TotalHours < 24)
+            return $"{(int)difference.TotalHours} hours ago";
+
+        if (difference.TotalDays < 7)
+            return $"{(int)difference.TotalDays} days ago";
+
+        return date.ToLocalTime().ToString("dd MMM yyyy");
+    }
+
+    // FULL IMAGE VIEWER
+    private class PhotoViewerPage : ContentPage
+    {
+        private static readonly HttpClient http = new()
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+
+        private readonly Uri imageUri;
+
+        private readonly Button downloadButton;
+        private readonly Button reportButton;
+
+        private bool isDownloading;
+        private bool isReporting;
+
+        public PhotoViewerPage(Uri imageUri)
+        {
+            this.imageUri = imageUri;
+
+            BackgroundColor = Colors.Black;
+            NavigationPage.SetHasNavigationBar(this, false);
+
+            downloadButton = new Button
+            {
+                Text = "↓ Download",
+                BackgroundColor = Color.FromArgb("#26354D"),
+                TextColor = Color.FromArgb("#D4AF37"),
+                CornerRadius = 9,
+                HorizontalOptions = LayoutOptions.Fill
+            };
+
+            reportButton = new Button
+            {
+                Text = "⚑ Report",
+                BackgroundColor = Color.FromArgb("#542D39"),
+                TextColor = Color.FromArgb("#D4AF37"),
+                CornerRadius = 9,
+                HorizontalOptions = LayoutOptions.Fill
+            };
+
+            var closeButton = new Button
+            {
+                Text = "✕ Close",
+                BackgroundColor = Color.FromArgb("#26354D"),
+                TextColor = Color.FromArgb("#D4AF37"),
+                CornerRadius = 9,
+                HorizontalOptions = LayoutOptions.Fill
+            };
+
+            downloadButton.Clicked += async (s, e) =>
+                await DownloadImageAsync();
+
+            reportButton.Clicked += async (s, e) =>
+                await ReportImageAsync();
+
+            closeButton.Clicked += async (s, e) =>
+                await Navigation.PopModalAsync();
+
+            var image = new Image
+            {
+                Source = ImageSource.FromUri(imageUri),
+                Aspect = Aspect.AspectFit,
+                HorizontalOptions = LayoutOptions.Fill,
+                VerticalOptions = LayoutOptions.Fill
+            };
+
+            var buttons = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star)
+                },
+                ColumnSpacing = 7,
+                Children =
+                {
+                    downloadButton,
+                    reportButton,
+                    closeButton
+                }
+            };
+
+            Grid.SetColumn(downloadButton, 0);
+            Grid.SetColumn(reportButton, 1);
+            Grid.SetColumn(closeButton, 2);
+
+            Content = new Grid
+            {
+                Padding = 12,
+                RowDefinitions =
+                {
+                    new RowDefinition(GridLength.Auto),
+                    new RowDefinition(GridLength.Star)
+                },
+                Children =
+                {
+                    buttons,
+                    image
+                }
+            };
+
+            Grid.SetRow(buttons, 0);
+            Grid.SetRow(image, 1);
+        }
+
+        private async Task DownloadImageAsync()
+        {
+            if (isDownloading)
+                return;
+
+            isDownloading = true;
+            downloadButton.IsEnabled = false;
+            downloadButton.Text = "Downloading...";
+
+            try
+            {
+                using HttpResponseMessage response =
+                    await http.GetAsync(imageUri);
+
+                response.EnsureSuccessStatusCode();
+
+                byte[] bytes =
+                    await response.Content.ReadAsByteArrayAsync();
+
+                if (bytes.Length == 0)
+                    throw new Exception("The image is empty.");
+
+                string mimeType =
+                    response.Content.Headers.ContentType?.MediaType
+                    ?? "image/jpeg";
+
+                string extension = mimeType switch
+                {
+                    "image/png" => ".png",
+                    "image/webp" => ".webp",
+                    "image/gif" => ".gif",
+                    _ => ".jpg"
+                };
+
+                string fileName =
+                    "Zenova_" +
+                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
+                    extension;
+
+#if ANDROID
+                await SaveToAndroidGalleryAsync(
+                    bytes,
+                    fileName,
+                    mimeType);
+#else
+                string path = System.IO.Path.Combine(
+                    FileSystem.CacheDirectory,
+                    fileName);
+
+                await File.WriteAllBytesAsync(path, bytes);
+
+                await Share.Default.RequestAsync(
+                    new ShareFileRequest
+                    {
+                        Title = "Save image",
+                        File = new ShareFile(path)
+                    });
+#endif
+
+                await DisplayAlert(
+                    "Download complete",
+                    "The image has been saved to Pictures/Zenova.",
+                    "OK");
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert(
+                    "Download failed",
+                    ex.Message,
+                    "OK");
+            }
+            finally
+            {
+                isDownloading = false;
+                downloadButton.IsEnabled = true;
+                downloadButton.Text = "↓ Download";
+            }
+        }
+
+#if ANDROID
+        private static async Task SaveToAndroidGalleryAsync(
+            byte[] bytes,
+            string fileName,
+            string mimeType)
+        {
+            var context = Android.App.Application.Context;
+            var resolver = context.ContentResolver;
+
+            if (resolver == null)
+                throw new Exception("Android ContentResolver is unavailable.");
+
+            var values = new ContentValues();
+            values.Put("display_name", fileName);
+            values.Put("mime_type", mimeType);
+
+            if (Android.OS.Build.VERSION.SdkInt >=
+                Android.OS.BuildVersionCodes.Q)
+            {
+                values.Put(
+                    "relative_path",
+                    "Pictures/Zenova");
+            }
+
+            Android.Net.Uri? imageCollection =
+                MediaStore.Images.Media.ExternalContentUri;
+
+            Android.Net.Uri? galleryImageUri =
+                resolver.Insert(imageCollection, values);
+
+            if (galleryImageUri == null)
+                throw new Exception("Android could not create the gallery file.");
+
+            try
+            {
+                using Stream? output =
+                    resolver.OpenOutputStream(galleryImageUri);
+
+                if (output == null)
+                    throw new Exception("Could not open the gallery file.");
+
+                await output.WriteAsync(bytes, 0, bytes.Length);
+                await output.FlushAsync();
+            }
+            catch
+            {
+                resolver.Delete(galleryImageUri, null, null);
+                throw;
+            }
+        }
+#endif
+
+        // REPORT IMAGE BY EMAIL
+        private async Task ReportImageAsync()
+        {
+            if (isReporting)
+                return;
+
+            isReporting = true;
+            reportButton.IsEnabled = false;
+            reportButton.Text = "Preparing...";
+
+            string? attachmentPath = null;
+
+            try
+            {
+                using HttpResponseMessage response =
+                    await http.GetAsync(imageUri);
+
+                response.EnsureSuccessStatusCode();
+
+                byte[] bytes =
+                    await response.Content.ReadAsByteArrayAsync();
+
+                if (bytes.Length == 0)
+                    throw new Exception("The image could not be downloaded.");
+
+                string mimeType =
+                    response.Content.Headers.ContentType?.MediaType
+                    ?? "image/jpeg";
+
+                string extension = mimeType switch
+                {
+                    "image/png" => ".png",
+                    "image/webp" => ".webp",
+                    "image/gif" => ".gif",
+                    _ => ".jpg"
+                };
+
+                attachmentPath = System.IO.Path.Combine(
+                    FileSystem.CacheDirectory,
+                    "Zenova_Report_" +
+                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
+                    extension);
+
+                await File.WriteAllBytesAsync(
+                    attachmentPath,
+                    bytes);
+
+                var message = new EmailMessage
+                {
+                    Subject = "Zenova image report",
+                    Body =
+                        "Hello Superadmin,\n\n" +
+                        "I would like to report this image from the Zenova community feed.\n\n" +
+                        "Image URL:\n" + imageUri.AbsoluteUri +
+                        "\n\nPlease review this image.\n\n" +
+                        "Sent from the Zenova app.",
+                    To = new List<string>
+                    {
+                        SuperAdminEmail
+                    }
+                };
+
+                message.Attachments.Add(
+                    new EmailAttachment(attachmentPath));
+
+                await Email.Default.ComposeAsync(message);
+            }
+            catch (FeatureNotSupportedException)
+            {
+                await DisplayAlert(
+                    "Email unavailable",
+                    "This phone does not have a compatible email app configured.",
+                    "OK");
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert(
+                    "Report",
+                    "Could not prepare the report.\n" + ex.Message,
+                    "OK");
+            }
+            finally
+            {
+                isReporting = false;
+                reportButton.IsEnabled = true;
+                reportButton.Text = "⚑ Report";
+            }
+        }
+    }
+}
