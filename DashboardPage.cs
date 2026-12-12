@@ -30,6 +30,7 @@ public class DashboardPage : ContentPage
     private const string BodyFont = "SansSerif";
 
     private readonly CommunityPostService postService = new();
+    private readonly FirebaseSessionService sessionService = new();
 
     private readonly VerticalStackLayout postsContainer;
     private readonly HorizontalStackLayout storiesRow;
@@ -617,7 +618,20 @@ public class DashboardPage : ContentPage
                 break;
 
             case "Messages":
-                await Navigation.PushAsync(new MessagesPage());
+                string currentUid = await sessionService.GetUserIdAsync() ?? string.Empty;
+                string currentNickname = await sessionService.GetNicknameAsync();
+
+                if (string.IsNullOrWhiteSpace(currentUid))
+                {
+                    await DisplayAlert("Session", "Please sign in again to open messages.", "OK");
+                    return;
+                }
+
+                await Navigation.PushAsync(new MessagesPage(
+                    firebaseProjectId: FirebaseConfig.ProjectId,
+                    currentUid: currentUid,
+                    currentNickname: currentNickname,
+                    getIdTokenAsync: sessionService.GetTokenOrEmptyAsync));
                 break;
 
             case "Alerts":
@@ -866,8 +880,10 @@ public class DashboardPage : ContentPage
 
         try
         {
+            string idToken = await sessionService.GetTokenOrEmptyAsync();
+
             List<CommunityPostItem> posts =
-                await postService.GetLatestPostsAsync(forceRefresh);
+                await postService.GetLatestPostsAsync(forceRefresh, idToken);
 
             postsContainer.Children.Clear();
 
