@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.ApplicationModel.Communication;
 using Microsoft.Maui.Storage;
@@ -817,7 +818,7 @@ public class DashboardPage : ContentPage
         }
     }
 
-    // POST DESIGN
+    // POST DESIGN (INSTANT LIKES & INSTANT COMMENTS)
     private View BuildPost(CommunityPostItem post)
     {
         var authorDetails = new VerticalStackLayout
@@ -907,7 +908,7 @@ public class DashboardPage : ContentPage
                 ? post.AttachmentNames[i]
                 : "Attachment";
 
-            string extension = Path.GetExtension(fileName).ToLowerInvariant();
+            string extension = System.IO.Path.GetExtension(fileName).ToLowerInvariant();
 
             bool isImage = new[]
             {
@@ -1007,18 +1008,33 @@ public class DashboardPage : ContentPage
             postContent.Children.Add(linkButton);
         }
 
+        int currentLikes = post.LikesCount;
+        int currentComments = post.CommentsCount;
+        bool isLiked = false;
+        bool commentsLoaded = false;
+
         var likesLabel = new Label
         {
-            Text = "Loading likes...",
+            Text = currentLikes + (currentLikes == 1 ? " like" : " likes"),
             TextColor = mutedGold,
-            FontSize = 12
+            FontSize = 12,
+            FontAttributes = FontAttributes.Bold
         };
 
         var commentsLabel = new Label
         {
-            Text = "Loading comments...",
+            Text = currentComments + (currentComments == 1 ? " comment" : " comments"),
             TextColor = mutedGold,
             FontSize = 12
+        };
+
+        var discussionCountLabel = new Label
+        {
+            Text = currentComments + (currentComments == 1 ? " comment" : " comments"),
+            TextColor = mutedGold,
+            FontSize = 11,
+            HorizontalTextAlignment = TextAlignment.End,
+            VerticalTextAlignment = TextAlignment.Center
         };
 
         var statistics = new HorizontalStackLayout
@@ -1034,27 +1050,28 @@ public class DashboardPage : ContentPage
             TextColor = gold,
             BackgroundColor = Colors.Transparent,
             FontSize = 13,
-            Padding = new Thickness(5, 4),
+            FontAttributes = FontAttributes.Bold,
+            Padding = new Thickness(6, 4),
             CornerRadius = 8
         };
 
         var commentButton = new Button
         {
-            Text = "Comment",
+            Text = "💬 Comment",
             TextColor = gold,
             BackgroundColor = Colors.Transparent,
             FontSize = 13,
-            Padding = new Thickness(5, 4),
+            Padding = new Thickness(6, 4),
             CornerRadius = 8
         };
 
         var shareButton = new Button
         {
-            Text = "Share",
+            Text = "↗ Share",
             TextColor = gold,
             BackgroundColor = Colors.Transparent,
             FontSize = 13,
-            Padding = new Thickness(5, 4),
+            Padding = new Thickness(6, 4),
             CornerRadius = 8
         };
 
@@ -1066,48 +1083,156 @@ public class DashboardPage : ContentPage
                 "OK");
         };
 
-        var commentsPanel = new CommunityCommentsPanel(
-            post,
-            async () =>
-            {
-                await RefreshPostActivityAsync(
-                    post.PostId,
-                    likesLabel,
-                    commentsLabel,
-                    likeButton);
-            });
-
-        commentsPanel.IsVisible = false;
-
-        likeButton.Clicked += async (s, e) =>
+        // STYLED COMMENTS SECTION
+        var commentsListLayout = new VerticalStackLayout
         {
-            if (!likeButton.IsEnabled)
-                return;
+            Spacing = 10
+        };
 
-            likeButton.IsEnabled = false;
+        var emptyCommentsLabel = new Label
+        {
+            Text = "No comments yet. Start the conversation.",
+            TextColor = mutedGold,
+            FontSize = 12,
+            FontAttributes = FontAttributes.Italic
+        };
 
-            try
-            {
-                await postService.ToggleLikeAsync(post.PostId);
+        var commentEntry = new Entry
+        {
+            Placeholder = "Write a thoughtful comment...",
+            PlaceholderColor = mutedGold,
+            TextColor = gold,
+            BackgroundColor = navy,
+            FontSize = 14,
+            HorizontalOptions = LayoutOptions.Fill
+        };
 
-                await RefreshPostActivityAsync(
-                    post.PostId,
-                    likesLabel,
-                    commentsLabel,
-                    likeButton);
-            }
-            catch (Exception ex)
+        var sendCommentButton = new Button
+        {
+            Text = "Post",
+            BackgroundColor = gold,
+            TextColor = navy,
+            FontAttributes = FontAttributes.Bold,
+            FontSize = 13,
+            CornerRadius = 8,
+            Padding = new Thickness(14, 0),
+            HeightRequest = 40
+        };
+
+        var composerRow = new Grid
+        {
+            ColumnDefinitions =
             {
-                await DisplayAlert(
-                    "Like",
-                    "Could not update your like.\n" + ex.Message,
-                    "OK");
-            }
-            finally
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            ColumnSpacing = 8,
+            Children =
             {
-                likeButton.IsEnabled = true;
+                commentEntry,
+                sendCommentButton
             }
         };
+        Grid.SetColumn(commentEntry, 0);
+        Grid.SetColumn(sendCommentButton, 1);
+
+        var discussionHeader = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto)
+            },
+            Children =
+            {
+                new Label
+                {
+                    Text = "DISCUSSION",
+                    TextColor = gold,
+                    FontSize = 12,
+                    FontAttributes = FontAttributes.Bold,
+                    CharacterSpacing = 1,
+                    VerticalTextAlignment = TextAlignment.Center
+                },
+                discussionCountLabel
+            }
+        };
+        Grid.SetColumn(discussionCountLabel, 1);
+
+        var commentsCard = new Border
+        {
+            BackgroundColor = cardColor,
+            Stroke = gold.WithAlpha(0.35f),
+            StrokeThickness = 1,
+            StrokeShape = new RoundRectangle
+            {
+                CornerRadius = 12
+            },
+            Padding = new Thickness(14),
+            IsVisible = false,
+            Opacity = 0,
+            Content = new VerticalStackLayout
+            {
+                Spacing = 12,
+                Children =
+                {
+                    discussionHeader,
+                    composerRow,
+                    new BoxView
+                    {
+                        HeightRequest = 1,
+                        Color = gold.WithAlpha(0.15f),
+                        HorizontalOptions = LayoutOptions.Fill
+                    },
+                    commentsListLayout
+                }
+            }
+        };
+
+        void UpdateCountsAndLikeUi()
+        {
+            likesLabel.Text = currentLikes + (currentLikes == 1 ? " like" : " likes");
+            string commentTextLabel = currentComments + (currentComments == 1 ? " comment" : " comments");
+            commentsLabel.Text = commentTextLabel;
+            discussionCountLabel.Text = commentTextLabel;
+            likeButton.Text = isLiked ? "♥ Liked" : "♡ Like";
+            likeButton.TextColor = isLiked ? Color.FromArgb("#FF6B8A") : gold;
+        }
+
+        // INSTANT LIKE: Updates UI directly without waiting for Firebase
+        likeButton.Clicked += (s, e) =>
+        {
+            isLiked = !isLiked;
+            currentLikes = Math.Max(0, currentLikes + (isLiked ? 1 : -1));
+            UpdateCountsAndLikeUi();
+
+            _ = AnimateTapAsync(likeButton);
+            _ = SendLikeInBackgroundAsync(post.PostId);
+        };
+
+        // INSTANT COMMENT: Adds comment to UI directly without waiting for Firebase
+        void SubmitInstantComment()
+        {
+            string commentText = commentEntry.Text?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(commentText))
+                return;
+
+            commentEntry.Text = string.Empty;
+
+            if (commentsListLayout.Children.Contains(emptyCommentsLabel))
+                commentsListLayout.Children.Remove(emptyCommentsLabel);
+
+            commentsListLayout.Children.Add(
+                BuildStyledCommentBubble("You", "Just now", commentText));
+
+            currentComments++;
+            UpdateCountsAndLikeUi();
+
+            _ = SendCommentInBackgroundAsync(post.PostId, commentText);
+        }
+
+        sendCommentButton.Clicked += (s, e) => SubmitInstantComment();
+        commentEntry.Completed += (s, e) => SubmitInstantComment();
 
         commentButton.Clicked += async (s, e) =>
         {
@@ -1115,465 +1240,4 @@ public class DashboardPage : ContentPage
 
             try
             {
-                bool opening = !commentsPanel.IsVisible;
-
-                if (opening)
-                {
-                    commentsPanel.IsVisible = true;
-                    commentsPanel.Opacity = 0;
-
-                    await commentsPanel.InitializeAsync();
-                    await commentsPanel.FadeTo(1, 180);
-
-                    commentButton.Text = "Hide comments";
-                }
-                else
-                {
-                    await commentsPanel.FadeTo(0, 120);
-                    commentsPanel.IsVisible = false;
-                    commentButton.Text = "Comment";
-                }
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert(
-                    "Comments",
-                    "Could not open comments.\n" + ex.Message,
-                    "OK");
-            }
-            finally
-            {
-                commentButton.IsEnabled = true;
-            }
-        };
-
-        var actions = new HorizontalStackLayout
-        {
-            Spacing = 15,
-            Padding = new Thickness(12, 0),
-            Children =
-            {
-                likeButton,
-                commentButton,
-                shareButton
-            }
-        };
-
-        var postCard = new VerticalStackLayout
-        {
-            Spacing = 12,
-            Padding = new Thickness(0, 8, 0, 12),
-            BackgroundColor = Colors.Transparent,
-            Children =
-            {
-                postHeader,
-                postContent,
-                statistics,
-                actions,
-                new VerticalStackLayout
-                {
-                    Padding = new Thickness(12, 0),
-                    Children = { commentsPanel }
-                }
-            }
-        };
-
-        _ = RefreshPostActivityAsync(
-            post.PostId,
-            likesLabel,
-            commentsLabel,
-            likeButton);
-
-        return postCard;
-    }
-
-    // LIKE AND COMMENT COUNTS
-    private async Task RefreshPostActivityAsync(
-        string postId,
-        Label likesLabel,
-        Label commentsLabel,
-        Button likeButton)
-    {
-        try
-        {
-            var activity =
-                await postService.GetPostActivityAsync(postId);
-
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                likesLabel.Text = activity.Likes + " likes";
-                commentsLabel.Text = activity.Comments + " comments";
-
-                likeButton.Text = activity.IsLiked
-                    ? "♥ Liked"
-                    : "♡ Like";
-
-                likeButton.TextColor = activity.IsLiked
-                    ? Color.FromArgb("#FF6B8A")
-                    : gold;
-            });
-        }
-        catch (Exception ex)
-        {
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                likesLabel.Text = "Likes unavailable";
-                commentsLabel.Text = "Comments unavailable";
-            });
-
-            System.Diagnostics.Debug.WriteLine(
-                "Post activity error: " + ex);
-        }
-    }
-
-    private string FormatTime(DateTimeOffset date)
-    {
-        if (date == DateTimeOffset.MinValue)
-            return "Recently";
-
-        TimeSpan difference =
-            DateTimeOffset.UtcNow - date.ToUniversalTime();
-
-        if (difference.TotalMinutes < 1)
-            return "Just now";
-
-        if (difference.TotalMinutes < 60)
-            return $"{(int)difference.TotalMinutes} min ago";
-
-        if (difference.TotalHours < 24)
-            return $"{(int)difference.TotalHours} hours ago";
-
-        if (difference.TotalDays < 7)
-            return $"{(int)difference.TotalDays} days ago";
-
-        return date.ToLocalTime().ToString("dd MMM yyyy");
-    }
-
-    // FULL IMAGE VIEWER
-    private class PhotoViewerPage : ContentPage
-    {
-        private static readonly HttpClient http = new()
-        {
-            Timeout = TimeSpan.FromSeconds(30)
-        };
-
-        private readonly Uri imageUri;
-
-        private readonly Button downloadButton;
-        private readonly Button reportButton;
-
-        private bool isDownloading;
-        private bool isReporting;
-
-        public PhotoViewerPage(Uri imageUri)
-        {
-            this.imageUri = imageUri;
-
-            BackgroundColor = Colors.Black;
-            NavigationPage.SetHasNavigationBar(this, false);
-
-            downloadButton = new Button
-            {
-                Text = "↓ Download",
-                BackgroundColor = Color.FromArgb("#26354D"),
-                TextColor = Color.FromArgb("#D4AF37"),
-                CornerRadius = 9,
-                HorizontalOptions = LayoutOptions.Fill
-            };
-
-            reportButton = new Button
-            {
-                Text = "⚑ Report",
-                BackgroundColor = Color.FromArgb("#542D39"),
-                TextColor = Color.FromArgb("#D4AF37"),
-                CornerRadius = 9,
-                HorizontalOptions = LayoutOptions.Fill
-            };
-
-            var closeButton = new Button
-            {
-                Text = "✕ Close",
-                BackgroundColor = Color.FromArgb("#26354D"),
-                TextColor = Color.FromArgb("#D4AF37"),
-                CornerRadius = 9,
-                HorizontalOptions = LayoutOptions.Fill
-            };
-
-            downloadButton.Clicked += async (s, e) =>
-                await DownloadImageAsync();
-
-            reportButton.Clicked += async (s, e) =>
-                await ReportImageAsync();
-
-            closeButton.Clicked += async (s, e) =>
-                await Navigation.PopModalAsync();
-
-            var image = new Image
-            {
-                Source = ImageSource.FromUri(imageUri),
-                Aspect = Aspect.AspectFit,
-                HorizontalOptions = LayoutOptions.Fill,
-                VerticalOptions = LayoutOptions.Fill
-            };
-
-            var buttons = new Grid
-            {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star)
-                },
-                ColumnSpacing = 7,
-                Children =
-                {
-                    downloadButton,
-                    reportButton,
-                    closeButton
-                }
-            };
-
-            Grid.SetColumn(downloadButton, 0);
-            Grid.SetColumn(reportButton, 1);
-            Grid.SetColumn(closeButton, 2);
-
-            Content = new Grid
-            {
-                Padding = 12,
-                RowDefinitions =
-                {
-                    new RowDefinition(GridLength.Auto),
-                    new RowDefinition(GridLength.Star)
-                },
-                Children =
-                {
-                    buttons,
-                    image
-                }
-            };
-
-            Grid.SetRow(buttons, 0);
-            Grid.SetRow(image, 1);
-        }
-
-        private async Task DownloadImageAsync()
-        {
-            if (isDownloading)
-                return;
-
-            isDownloading = true;
-            downloadButton.IsEnabled = false;
-            downloadButton.Text = "Downloading...";
-
-            try
-            {
-                using HttpResponseMessage response =
-                    await http.GetAsync(imageUri);
-
-                response.EnsureSuccessStatusCode();
-
-                byte[] bytes =
-                    await response.Content.ReadAsByteArrayAsync();
-
-                if (bytes.Length == 0)
-                    throw new Exception("The image is empty.");
-
-                string mimeType =
-                    response.Content.Headers.ContentType?.MediaType
-                    ?? "image/jpeg";
-
-                string extension = mimeType switch
-                {
-                    "image/png" => ".png",
-                    "image/webp" => ".webp",
-                    "image/gif" => ".gif",
-                    _ => ".jpg"
-                };
-
-                string fileName =
-                    "Zenova_" +
-                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
-                    extension;
-
-#if ANDROID
-                await SaveToAndroidGalleryAsync(
-                    bytes,
-                    fileName,
-                    mimeType);
-#else
-                string path = Path.Combine(
-                    FileSystem.CacheDirectory,
-                    fileName);
-
-                await File.WriteAllBytesAsync(path, bytes);
-
-                await Share.Default.RequestAsync(
-                    new ShareFileRequest
-                    {
-                        Title = "Save image",
-                        File = new ShareFile(path)
-                    });
-#endif
-
-                await DisplayAlert(
-                    "Download complete",
-                    "The image has been saved to Pictures/Zenova.",
-                    "OK");
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert(
-                    "Download failed",
-                    ex.Message,
-                    "OK");
-            }
-            finally
-            {
-                isDownloading = false;
-                downloadButton.IsEnabled = true;
-                downloadButton.Text = "↓ Download";
-            }
-        }
-
-#if ANDROID
-        private static async Task SaveToAndroidGalleryAsync(
-            byte[] bytes,
-            string fileName,
-            string mimeType)
-        {
-            var context = Android.App.Application.Context;
-            var resolver = context.ContentResolver;
-
-            if (resolver == null)
-                throw new Exception("Android ContentResolver is unavailable.");
-
-            var values = new ContentValues();
-            values.Put("display_name", fileName);
-            values.Put("mime_type", mimeType);
-
-            if (Android.OS.Build.VERSION.SdkInt >=
-                Android.OS.BuildVersionCodes.Q)
-            {
-                values.Put(
-                    "relative_path",
-                    "Pictures/Zenova");
-            }
-
-            Android.Net.Uri? imageCollection =
-                MediaStore.Images.Media.ExternalContentUri;
-
-            Android.Net.Uri? galleryImageUri =
-                resolver.Insert(imageCollection, values);
-
-            if (galleryImageUri == null)
-                throw new Exception("Android could not create the gallery file.");
-
-            try
-            {
-                using Stream? output =
-                    resolver.OpenOutputStream(galleryImageUri);
-
-                if (output == null)
-                    throw new Exception("Could not open the gallery file.");
-
-                await output.WriteAsync(bytes, 0, bytes.Length);
-                await output.FlushAsync();
-            }
-            catch
-            {
-                resolver.Delete(galleryImageUri, null, null);
-                throw;
-            }
-        }
-#endif
-
-        // REPORT IMAGE BY EMAIL
-        private async Task ReportImageAsync()
-        {
-            if (isReporting)
-                return;
-
-            isReporting = true;
-            reportButton.IsEnabled = false;
-            reportButton.Text = "Preparing...";
-
-            string? attachmentPath = null;
-
-            try
-            {
-                using HttpResponseMessage response =
-                    await http.GetAsync(imageUri);
-
-                response.EnsureSuccessStatusCode();
-
-                byte[] bytes =
-                    await response.Content.ReadAsByteArrayAsync();
-
-                if (bytes.Length == 0)
-                    throw new Exception("The image could not be downloaded.");
-
-                string mimeType =
-                    response.Content.Headers.ContentType?.MediaType
-                    ?? "image/jpeg";
-
-                string extension = mimeType switch
-                {
-                    "image/png" => ".png",
-                    "image/webp" => ".webp",
-                    "image/gif" => ".gif",
-                    _ => ".jpg"
-                };
-
-                attachmentPath = Path.Combine(
-                    FileSystem.CacheDirectory,
-                    "Zenova_Report_" +
-                    DateTime.Now.ToString("yyyyMMdd_HHmmss") +
-                    extension);
-
-                await File.WriteAllBytesAsync(
-                    attachmentPath,
-                    bytes);
-
-                var message = new EmailMessage
-                {
-                    Subject = "Zenova image report",
-                    Body =
-                        "Hello Superadmin,\n\n" +
-                        "I would like to report this image from the Zenova community feed.\n\n" +
-                        "Image URL:\n" + imageUri.AbsoluteUri +
-                        "\n\nPlease review this image.\n\n" +
-                        "Sent from the Zenova app.",
-                    To = new List<string>
-                    {
-                        SuperAdminEmail
-                    }
-                };
-
-                message.Attachments.Add(
-                    new EmailAttachment(attachmentPath));
-
-                await Email.Default.ComposeAsync(message);
-            }
-            catch (FeatureNotSupportedException)
-            {
-                await DisplayAlert(
-                    "Email unavailable",
-                    "This phone does not have a compatible email app configured.",
-                    "OK");
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert(
-                    "Report",
-                    "Could not prepare the report.\n" + ex.Message,
-                    "OK");
-            }
-            finally
-            {
-                isReporting = false;
-                reportButton.IsEnabled = true;
-                reportButton.Text = "⚑ Report";
-            }
-        }
-    }
-}
+                bool opening = !commentsCard.Is
