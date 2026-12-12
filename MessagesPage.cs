@@ -22,16 +22,21 @@ public class MessagesPage : ContentPage
 
     private sealed class ChatEntryModel
     {
-        public required string Name { get; init; }
+        public required string ChatId { get; init; }
+        public required string PeerUid { get; init; }
+        public required string Name { get; set; }
         public required string LastMessage { get; set; }
         public required string Time { get; set; }
         public int Unread { get; set; }
         public bool IsSent { get; set; }
         public bool IsRead { get; set; }
         public required Border CardView { get; init; }
+        public required Label NameLabel { get; init; }
         public required Label LastMessageLabel { get; init; }
         public required Label TimeLabel { get; init; }
         public required Label TickLabel { get; init; }
+        public Border? UnreadBadge { get; set; }
+        public Label? UnreadLabel { get; set; }
         public List<ConversationMessage> Thread { get; } = new();
     }
 
@@ -45,7 +50,15 @@ public class MessagesPage : ContentPage
         public bool IsRead { get; set; }
     }
 
+    private readonly FirestoreTextService? textService;
+    private string currentUid;
+    private string currentNickname;
+    private readonly Func<Task<string?>>? getIdTokenAsync;
+
     private readonly List<ChatEntryModel> chats = new();
+    private List<FirestoreMemberItem> availableMembers = new();
+    private readonly Dictionary<string, string> memberNamesByUid = new(StringComparer.Ordinal);
+
     private readonly VerticalStackLayout chatList;
     private readonly VerticalStackLayout emptyStateView;
     private readonly Grid menuOverlay;
@@ -60,6 +73,7 @@ public class MessagesPage : ContentPage
     private string activeFilter = "All";
     private string searchQuery = string.Empty;
     private bool isTogglingMenu;
+    private bool isSyncingNow;
     private bool autoSyncEnabled = true;
     private CancellationTokenSource? liveSyncCts;
 
@@ -67,8 +81,21 @@ public class MessagesPage : ContentPage
     private readonly Button unreadFilterButton;
     private readonly Button groupsFilterButton;
 
-    public MessagesPage()
+    public MessagesPage(
+        string? firebaseProjectId = null,
+        string currentUid = "",
+        string currentNickname = "Zenova Member",
+        Func<Task<string?>>? getIdTokenAsync = null)
     {
+        this.currentUid = currentUid;
+        this.currentNickname = string.IsNullOrWhiteSpace(currentNickname) ? "Zenova Member" : currentNickname;
+        this.getIdTokenAsync = getIdTokenAsync;
+
+        if (!string.IsNullOrWhiteSpace(firebaseProjectId))
+        {
+            textService = new FirestoreTextService(firebaseProjectId);
+        }
+
         Title = "Messages";
         BackgroundColor = navy;
         NavigationPage.SetHasNavigationBar(this, false);
@@ -106,7 +133,7 @@ public class MessagesPage : ContentPage
                 },
                 new Label
                 {
-                    Text = "Try another name, keyword, or filter.",
+                    Text = "Tap New Chat to pick a member or try another filter.",
                     FontSize = 13,
                     FontFamily = BodyFont,
                     TextColor = muted,
@@ -206,25 +233,7 @@ public class MessagesPage : ContentPage
 
         newChatButton.Clicked += async (s, e) =>
         {
-            string? recipient = await DisplayPromptAsync(
-                "New Chat",
-                "Enter member or group name:",
-                "Start",
-                "Cancel",
-                "Name",
-                maxLength: 40,
-                keyboard: Keyboard.Text);
-
-            if (!string.IsNullOrWhiteSpace(recipient))
-            {
-                AddChat(
-                    recipient.Trim(),
-                    "Started a conversation",
-                    "Just now",
-                    unread: 0,
-                    isSent: true,
-                    isRead: false);
-            }
+            await OpenMemberPickerAndSendAsync();
         };
 
         var mainStack = new Grid
@@ -288,9 +297,10 @@ public class MessagesPage : ContentPage
         Content = root;
     }
 
-    protected override void OnAppearing()
+    protected override async void OnAppearing()
     {
         base.OnAppearing();
+        await SyncFromFirestoreAsync();
         StartLiveSyncLoop();
     }
 
@@ -326,10 +336,7 @@ public class MessagesPage : ContentPage
                     if (token.IsCancellationRequested)
                         break;
 
-                    MainThread.BeginInvokeOnMainThread(() =>
-                    {
-                        RefreshLiveTickStates();
-                    });
+                    await SyncFromFirestoreAsync();
                 }
                 catch (TaskCanceledException)
                 {
@@ -337,7 +344,7 @@ public class MessagesPage : ContentPage
                 }
                 catch
                 {
-                    // Ignore transient loop errors.
+                    // Ignore transient polling issues.
                 }
             }
         }, token);
@@ -350,32 +357,155 @@ public class MessagesPage : ContentPage
         liveSyncCts = null;
     }
 
-    private void RefreshLiveTickStates()
+    private async Task SyncFromFirestoreAsync()
     {
-        bool changed = false;
+        if (textService == null || string.IsNullOrWhiteSpace(currentUid) || isSyncingNow)
+            return;
 
-        foreach (ChatEntryModel chat in chats)
+        isSyncingNow = true;
+        try
         {
-            if (chat.IsSent && !chat.IsRead)
+            string? idToken = getIdTokenAsync != null ? await getIdTokenAsync() : null;
+
+            List<FirestoreMemberItem> members = await textService.GetMembersAsync(currentUid, idToken);
+            availableMembers = members;
+            memberNamesByUid.Clear();
+            foreach (FirestoreMemberItem m in members)
             {
-                chat.IsRead = true;
-                UpdateTickDisplay(chat.TickLabel, isSent: true, isRead: true);
-                changed = true;
+                memberNamesByUid[m.Uid] = m.DisplayName;
             }
 
-            foreach (ConversationMessage msg in chat.Thread)
+            List<FirestoreTextChatSummary> remoteChats = await textService.GetTextChatsAsync(currentUid, idToken);
+
+            MainThread.BeginInvokeOnMainThread(() =>
             {
-                if (msg.IsOutgoing && msg.IsSent && !msg.IsRead)
+                foreach (FirestoreTextChatSummary remote in remoteChats)
                 {
-                    msg.IsRead = true;
+                    string peerName = !string.IsNullOrWhiteSpace(remote.PeerUid) &&
+                                      memberNamesByUid.TryGetValue(remote.PeerUid, out string? foundName)
+                        ? foundName
+                        : "Zenova Member";
+
+                    string timeLabel = remote.UpdatedAt.ToLocalTime().ToString("HH:mm");
+                    bool outgoingLast = remote.LastSenderId == currentUid;
+                    int unreadCount = (!outgoingLast && !remote.LastRead) ? 1 : 0;
+
+                    UpsertChatEntry(
+                        chatId: remote.ChatId,
+                        peerUid: remote.PeerUid,
+                        name: peerName,
+                        lastMessage: remote.LastMessage,
+                        time: timeLabel,
+                        unread: unreadCount,
+                        isSent: outgoingLast,
+                        isRead: outgoingLast && remote.LastRead);
                 }
-            }
+
+                ApplyFilters();
+                liveStatusLabel.Text = "● Live";
+                liveStatusLabel.TextColor = gold;
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine("Firestore message sync error: " + ex);
+        }
+        finally
+        {
+            isSyncingNow = false;
+        }
+    }
+
+    private async Task OpenMemberPickerAndSendAsync()
+    {
+        if (textService != null && !string.IsNullOrWhiteSpace(currentUid) && availableMembers.Count == 0)
+        {
+            await SyncFromFirestoreAsync();
         }
 
-        if (changed)
+        if (availableMembers.Count > 0)
         {
-            liveStatusLabel.Text = "● Synced";
-            liveStatusLabel.TextColor = gold;
+            string[] options = availableMembers
+                .Select(m => string.IsNullOrWhiteSpace(m.InstitutionName)
+                    ? m.DisplayName
+                    : $"{m.DisplayName} ({m.InstitutionName})")
+                .ToArray();
+
+            string? selectedOption = await DisplayActionSheet(
+                "Select a member to text",
+                "Cancel",
+                null,
+                options);
+
+            if (string.IsNullOrWhiteSpace(selectedOption) || selectedOption == "Cancel")
+                return;
+
+            int selectedIndex = Array.IndexOf(options, selectedOption);
+            if (selectedIndex < 0 || selectedIndex >= availableMembers.Count)
+                return;
+
+            FirestoreMemberItem recipient = availableMembers[selectedIndex];
+            string? messageText = await DisplayPromptAsync(
+                $"Text {recipient.DisplayName}",
+                "Enter your message:",
+                "Send",
+                "Cancel",
+                "Type a text message...",
+                maxLength: 2000,
+                keyboard: Keyboard.Text);
+
+            if (string.IsNullOrWhiteSpace(messageText))
+                return;
+
+            string cleanText = messageText.Trim();
+            string chatId = FirestoreTextService.BuildDirectChatId(currentUid, recipient.Uid);
+            string nowLabel = DateTime.Now.ToString("HH:mm");
+
+            UpsertChatEntry(
+                chatId: chatId,
+                peerUid: recipient.Uid,
+                name: recipient.DisplayName,
+                lastMessage: cleanText,
+                time: nowLabel,
+                unread: 0,
+                isSent: true,
+                isRead: false,
+                appendOutgoing: true);
+
+            ApplyFilters();
+
+            if (textService != null && !string.IsNullOrWhiteSpace(currentUid))
+            {
+                string? idToken = getIdTokenAsync != null ? await getIdTokenAsync() : null;
+                await textService.SendTextAsync(
+                    currentUid: currentUid,
+                    senderName: currentNickname,
+                    recipientUid: recipient.Uid,
+                    text: cleanText,
+                    idToken: idToken);
+            }
+        }
+        else
+        {
+            string? fallbackName = await DisplayPromptAsync(
+                "New Chat",
+                "Enter member or group name:",
+                "Start",
+                "Cancel",
+                "Name",
+                maxLength: 40,
+                keyboard: Keyboard.Text);
+
+            if (!string.IsNullOrWhiteSpace(fallbackName))
+            {
+                AddChat(
+                    fallbackName.Trim(),
+                    "Started a conversation",
+                    "Just now",
+                    unread: 0,
+                    isSent: true,
+                    isRead: false);
+            }
         }
     }
 
@@ -762,6 +892,77 @@ public class MessagesPage : ContentPage
         bool isSent = false,
         bool isRead = false)
     {
+        string syntheticId = $"local_{name}_{chats.Count}";
+        UpsertChatEntry(
+            chatId: syntheticId,
+            peerUid: string.Empty,
+            name: name,
+            lastMessage: lastMessage,
+            time: time,
+            unread: unread,
+            isSent: isSent,
+            isRead: isRead);
+        ApplyFilters();
+    }
+
+    private void UpsertChatEntry(
+        string chatId,
+        string peerUid,
+        string name,
+        string lastMessage,
+        string time,
+        int unread,
+        bool isSent,
+        bool isRead,
+        bool appendOutgoing = false)
+    {
+        ChatEntryModel? existing = chats.FirstOrDefault(c =>
+            (!string.IsNullOrWhiteSpace(chatId) && c.ChatId == chatId) ||
+            (!string.IsNullOrWhiteSpace(peerUid) && c.PeerUid == peerUid) ||
+            c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        if (existing != null)
+        {
+            existing.Name = name;
+            existing.LastMessage = lastMessage;
+            existing.Time = time;
+            existing.Unread = unread;
+            existing.IsSent = isSent;
+            existing.IsRead = isRead;
+
+            existing.NameLabel.Text = name;
+            existing.NameLabel.FontAttributes = unread > 0 ? FontAttributes.Bold : FontAttributes.None;
+            existing.LastMessageLabel.Text = lastMessage;
+            existing.LastMessageLabel.TextColor = unread > 0 ? gold : muted;
+            existing.TimeLabel.Text = time;
+            existing.TimeLabel.TextColor = unread > 0 ? gold : muted;
+            UpdateTickDisplay(existing.TickLabel, isSent, isRead);
+
+            existing.CardView.BackgroundColor = unread > 0 ? elevatedCard : cardColor;
+            existing.CardView.Stroke = gold.WithAlpha(unread > 0 ? 0.38f : 0.14f);
+
+            if (existing.UnreadBadge != null && existing.UnreadLabel != null)
+            {
+                existing.UnreadBadge.IsVisible = unread > 0;
+                existing.UnreadLabel.Text = unread > 99 ? "99+" : unread.ToString();
+            }
+
+            if (appendOutgoing)
+            {
+                existing.Thread.Add(new ConversationMessage
+                {
+                    Sender = "You",
+                    Text = lastMessage,
+                    Time = time,
+                    IsOutgoing = true,
+                    IsSent = true,
+                    IsRead = false
+                });
+            }
+
+            return;
+        }
+
         string initial = !string.IsNullOrWhiteSpace(name)
             ? name.Substring(0, 1).ToUpper()
             : "?";
@@ -788,6 +989,16 @@ public class MessagesPage : ContentPage
             }
         };
 
+        var nameLabel = new Label
+        {
+            Text = name,
+            TextColor = Colors.White,
+            FontSize = 15,
+            FontFamily = BodyFont,
+            FontAttributes = unread > 0 ? FontAttributes.Bold : FontAttributes.None,
+            LineBreakMode = LineBreakMode.TailTruncation
+        };
+
         var lastMessageLabel = new Label
         {
             Text = lastMessage,
@@ -802,19 +1013,7 @@ public class MessagesPage : ContentPage
         {
             Spacing = 4,
             VerticalOptions = LayoutOptions.Center,
-            Children =
-            {
-                new Label
-                {
-                    Text = name,
-                    TextColor = Colors.White,
-                    FontSize = 15,
-                    FontFamily = BodyFont,
-                    FontAttributes = unread > 0 ? FontAttributes.Bold : FontAttributes.None,
-                    LineBreakMode = LineBreakMode.TailTruncation
-                },
-                lastMessageLabel
-            }
+            Children = { nameLabel, lastMessageLabel }
         };
 
         var timeLabel = new Label
@@ -842,34 +1041,34 @@ public class MessagesPage : ContentPage
             Children = { tickLabel, timeLabel }
         };
 
+        var unreadLabel = new Label
+        {
+            Text = unread > 99 ? "99+" : unread.ToString(),
+            FontSize = 11,
+            FontFamily = BodyFont,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = navy,
+            HorizontalTextAlignment = TextAlignment.Center
+        };
+
+        var unreadBadge = new Border
+        {
+            BackgroundColor = gold,
+            Stroke = Colors.Transparent,
+            StrokeShape = new RoundRectangle { CornerRadius = 11 },
+            Padding = new Thickness(8, 2),
+            HorizontalOptions = LayoutOptions.End,
+            IsVisible = unread > 0,
+            Content = unreadLabel
+        };
+
         var rightSide = new VerticalStackLayout
         {
             Spacing = 6,
             HorizontalOptions = LayoutOptions.End,
             VerticalOptions = LayoutOptions.Center,
-            Children = { metaRow }
+            Children = { metaRow, unreadBadge }
         };
-
-        if (unread > 0)
-        {
-            rightSide.Children.Add(new Border
-            {
-                BackgroundColor = gold,
-                Stroke = Colors.Transparent,
-                StrokeShape = new RoundRectangle { CornerRadius = 11 },
-                Padding = new Thickness(8, 2),
-                HorizontalOptions = LayoutOptions.End,
-                Content = new Label
-                {
-                    Text = unread > 99 ? "99+" : unread.ToString(),
-                    FontSize = 11,
-                    FontFamily = BodyFont,
-                    FontAttributes = FontAttributes.Bold,
-                    TextColor = navy,
-                    HorizontalTextAlignment = TextAlignment.Center
-                }
-            });
-        }
 
         var rowGrid = new Grid
         {
@@ -903,6 +1102,8 @@ public class MessagesPage : ContentPage
 
         var entry = new ChatEntryModel
         {
+            ChatId = chatId,
+            PeerUid = peerUid,
             Name = name,
             LastMessage = lastMessage,
             Time = time,
@@ -910,9 +1111,12 @@ public class MessagesPage : ContentPage
             IsSent = isSent,
             IsRead = isRead,
             CardView = card,
+            NameLabel = nameLabel,
             LastMessageLabel = lastMessageLabel,
             TimeLabel = timeLabel,
-            TickLabel = tickLabel
+            TickLabel = tickLabel,
+            UnreadBadge = unreadBadge,
+            UnreadLabel = unreadLabel
         };
 
         entry.Thread.Add(new ConversationMessage
@@ -929,12 +1133,43 @@ public class MessagesPage : ContentPage
         tap.Tapped += async (s, e) =>
         {
             entry.Unread = 0;
+            if (entry.UnreadBadge != null)
+                entry.UnreadBadge.IsVisible = false;
             card.BackgroundColor = cardColor;
             card.Stroke = gold.WithAlpha(0.14f);
 
+            string? idToken = getIdTokenAsync != null ? await getIdTokenAsync() : null;
+
+            if (textService != null && !string.IsNullOrWhiteSpace(currentUid) && !string.IsNullOrWhiteSpace(entry.ChatId))
+            {
+                try
+                {
+                    await textService.MarkIncomingTextsAsReadAsync(entry.ChatId, currentUid, idToken);
+                    List<FirestoreTextMessageItem> remoteMsgs = await textService.GetMessagesAsync(entry.ChatId, idToken);
+                    entry.Thread.Clear();
+                    foreach (FirestoreTextMessageItem rm in remoteMsgs)
+                    {
+                        bool outMsg = rm.SenderId == currentUid;
+                        entry.Thread.Add(new ConversationMessage
+                        {
+                            Sender = outMsg ? "You" : rm.SenderName,
+                            Text = rm.Text,
+                            Time = rm.CreatedAt.ToLocalTime().ToString("HH:mm"),
+                            IsOutgoing = outMsg,
+                            IsSent = true,
+                            IsRead = rm.IsRead
+                        });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("Thread load/read error: " + ex);
+                }
+            }
+
             string threadPreview = string.Join(
                 "\n",
-                entry.Thread.TakeLast(5).Select(m =>
+                entry.Thread.TakeLast(6).Select(m =>
                 {
                     string statusSuffix = m.IsOutgoing
                         ? $" [{FormatDeliveryTick(m.IsSent, m.IsRead)}]"
@@ -950,7 +1185,7 @@ public class MessagesPage : ContentPage
                 "Send",
                 "Close",
                 "Type a message...",
-                maxLength: 300,
+                maxLength: 2000,
                 keyboard: Keyboard.Text);
 
             if (!string.IsNullOrWhiteSpace(reply))
@@ -976,11 +1211,20 @@ public class MessagesPage : ContentPage
                 entry.LastMessageLabel.Text = cleanReply;
                 entry.TimeLabel.Text = nowLabel;
                 UpdateTickDisplay(entry.TickLabel, isSent: true, isRead: false);
+
+                if (textService != null && !string.IsNullOrWhiteSpace(currentUid) && !string.IsNullOrWhiteSpace(entry.PeerUid))
+                {
+                    await textService.SendTextAsync(
+                        currentUid: currentUid,
+                        senderName: currentNickname,
+                        recipientUid: entry.PeerUid,
+                        text: cleanReply,
+                        idToken: idToken);
+                }
             }
         };
         card.GestureRecognizers.Add(tap);
 
         chats.Add(entry);
-        ApplyFilters();
     }
 }
