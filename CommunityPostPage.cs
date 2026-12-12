@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace MagungaHigh;
 
@@ -219,7 +220,7 @@ public class CommunityPostPage : ContentPage
 
     private async Task AddAttachment(FileResult file)
     {
-        string extension = Path.GetExtension(file.FileName)
+        string extension = System.IO.Path.GetExtension(file.FileName)
             .ToLowerInvariant();
 
         if (!AllowedExtensions.Contains(extension))
@@ -330,132 +331,4 @@ public class CommunityPostPage : ContentPage
                 RefreshAttachments();
             };
 
-            content.Children.Add(removeButton);
-
-            var attachmentCard = new Border
-            {
-                BackgroundColor = card,
-                Stroke = gold.WithAlpha(0.25f),
-                StrokeThickness = 1,
-                StrokeShape = new RoundRectangle { CornerRadius = 10 },
-                Padding = 10,
-                Content = content
-            };
-
-            attachmentList.Children.Add(attachmentCard);
-        }
-    }
-
-    private string GetFileIcon(string extension)
-    {
-        return extension switch
-        {
-            ".pdf" => "📕",
-            ".doc" or ".docx" => "📘",
-            ".xls" or ".xlsx" => "📗",
-            ".ppt" or ".pptx" => "📙",
-            _ => "📄"
-        };
-    }
-
-    private async void PublishPost(object? sender, EventArgs e)
-    {
-        if (isPublishing)
-            return;
-
-        string message = postEditor.Text?.Trim() ?? "";
-        string link = linkEntry.Text?.Trim() ?? "";
-
-        if (string.IsNullOrWhiteSpace(message)
-            && attachments.Count == 0
-            && string.IsNullOrWhiteSpace(link))
-        {
-            await DisplayAlert(
-                "Empty Post",
-                "Add a message, attachment or link first.",
-                "OK");
-
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(link))
-        {
-            if (!Uri.TryCreate(link, UriKind.Absolute, out Uri? uri)
-                || (uri.Scheme != Uri.UriSchemeHttps
-                    && uri.Scheme != Uri.UriSchemeHttp))
-            {
-                await DisplayAlert(
-                    "Invalid Link",
-                    "Enter a valid HTTP or HTTPS website link.",
-                    "OK");
-
-                return;
-            }
-        }
-
-        isPublishing = true;
-        publishButton.IsEnabled = false;
-        publishButton.Text = "UPLOADING...";
-
-        try
-        {
-            List<string> attachmentUrls = new();
-            List<string> attachmentNames = new();
-
-            for (int i = 0; i < attachments.Count; i++)
-            {
-                var item = attachments[i];
-
-                publishButton.Text =
-                    $"UPLOADING {i + 1}/{attachments.Count}...";
-
-                string uploadedUrl =
-                    await uploadService.UploadAttachmentAsync(
-                        item.Data,
-                        item.Name,
-                        item.IsImage);
-
-                attachmentUrls.Add(uploadedUrl);
-                attachmentNames.Add(item.Name);
-            }
-
-            publishButton.Text = "SAVING POST...";
-
-            string postId = await postService.PublishPostAsync(
-                message,
-                link,
-                attachmentUrls,
-                attachmentNames);
-
-            System.Diagnostics.Debug.WriteLine($"Published post ID: {postId}");
-
-            await DisplayAlert(
-                "Post Published",
-                "Your post has been successfully published.",
-                "OK");
-
-            await Navigation.PopAsync();
-        }
-        catch (Exception ex)
-        {
-            await DisplayAlert(
-                "Publishing Failed",
-                ex.Message,
-                "OK");
-        }
-        finally
-        {
-            isPublishing = false;
-            publishButton.IsEnabled = true;
-            publishButton.Text = "PUBLISH POST";
-        }
-    }
-
-    private class Attachment
-    {
-        public string Name { get; set; } = "";
-        public byte[] Data { get; set; } = Array.Empty<byte>();
-        public bool IsImage { get; set; }
-        public string Extension { get; set; } = "";
-    }
-}
+            content.Children.Add(remove
